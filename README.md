@@ -83,34 +83,29 @@
 <p dir="rtl">چند نمای کوتاه از محیط LeCat:</p>
 </div>
 
-<div align="center">
-<table dir="ltr" align="center">
-<tr>
-<td align="center" width="50%">
-<a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" alt="گفتگوی تدریسی LeCat" width="400"></a>
-<br>
-<sub dir="rtl">💬 گفتگوی تدریسی</sub>
-</td>
-<td align="center" width="50%">
-<a href="assets/screenshots/cards.png"><img src="assets/screenshots/cards.png" alt="فلش‌کارت‌های LeCat" width="400"></a>
-<br>
-<sub dir="rtl">🃏 فلش‌کارت هوشمند</sub>
-</td>
-</tr>
-<tr>
-<td align="center" width="50%">
-<a href="assets/screenshots/library.png"><img src="assets/screenshots/library.png" alt="کتابخانه منابع LeCat" width="400"></a>
-<br>
-<sub dir="rtl">📚 کتابخانه‌ی منابع</sub>
-</td>
-<td align="center" width="50%">
-<a href="assets/screenshots/quiz.png"><img src="assets/screenshots/quiz.png" alt="آزمون و سنجش LeCat" width="400"></a>
-<br>
-<sub dir="rtl">🧠 آزمون و سنجش</sub>
-</td>
-</tr>
-</table>
-</div>
+<p align="center">
+  <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" alt="گفتگوی تدریسی LeCat" width="72%"></a>
+  <br>
+  <sub dir="rtl">💬 گفتگوی تدریسی</sub>
+</p>
+
+<p align="center">
+  <a href="assets/screenshots/cards.png"><img src="assets/screenshots/cards.png" alt="فلش‌کارت‌های LeCat" width="72%"></a>
+  <br>
+  <sub dir="rtl">🃏 فلش‌کارت هوشمند</sub>
+</p>
+
+<p align="center">
+  <a href="assets/screenshots/library.png"><img src="assets/screenshots/library.png" alt="کتابخانه منابع LeCat" width="72%"></a>
+  <br>
+  <sub dir="rtl">📚 کتابخانه‌ی منابع</sub>
+</p>
+
+<p align="center">
+  <a href="assets/screenshots/quiz.png"><img src="assets/screenshots/quiz.png" alt="آزمون و سنجش LeCat" width="72%"></a>
+  <br>
+  <sub dir="rtl">🧠 آزمون و سنجش</sub>
+</p>
 
 <div dir="rtl" align="right">
 
