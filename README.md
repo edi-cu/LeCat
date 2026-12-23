@@ -79,6 +79,27 @@
 </div>
 
 <div dir="rtl" align="right">
+<h2 dir="rtl">&rlm;🖼️ تصاویر برنامه</h2>
+<p dir="rtl">چند نمای کوتاه از محیط LeCat:</p>
+</div>
+
+<p align="center">
+  <img src="assets/screenshots/chat.png" alt="گفتگوی تدریسی LeCat" width="48%">
+  &nbsp;
+  <img src="assets/screenshots/cards.png" alt="فلش‌کارت‌های LeCat" width="48%">
+</p>
+
+<p align="center"><sub>💬 گفتگوی تدریسی &nbsp;·&nbsp; 🃏 فلش‌کارت هوشمند</sub></p>
+
+<p align="center">
+  <img src="assets/screenshots/library.png" alt="کتابخانه منابع LeCat" width="48%">
+  &nbsp;
+  <img src="assets/screenshots/quiz.png" alt="آزمون و سنجش LeCat" width="48%">
+</p>
+
+<p align="center"><sub>📚 کتابخانه‌ی منابع &nbsp;·&nbsp; 🧠 آزمون و سنجش</sub></p>
+
+<div dir="rtl" align="right">
 
 ## ⚡ شروع سریع
 
