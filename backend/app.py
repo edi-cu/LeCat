@@ -26,7 +26,9 @@ from . import presentation, prompts, tinyava, updater
 from .card_import import CardImportError, parse_cards_file
 from .config import (
     APP_NAME,
+    APP_DISPLAY_NAME,
     APP_VERSION,
+    IS_TEST_BUILD,
     DEFAULT_MODEL,
     DEFAULT_TTS_ENGINE,
     OUTPUT_CATEGORIES,
@@ -49,7 +51,7 @@ from .config import (
     save_config,
 )
 from .db import Database, now_iso
-from .exporter import ExportError, export_cards, export_markdown
+from .exporter import ExportError, export_cards, export_markdown, slugify, unique_path
 from .extractor import SUPPORTED_EXTENSIONS, ExtractionError, extract_file, render_pdf_page
 from .gemini import GeminiClient, GeminiError, history_to_contents
 from .providers import AnthropicClient, OpenAICompatClient
@@ -64,6 +66,8 @@ from .tts import (
     clear_audio_cache,
     detect_ai_tts,
     list_edge_voices,
+    podcast_line_speech,
+    podcast_speakers,
     synthesize_ai_tts,
     synthesize_edge_tts,
     synthesize_tts,
@@ -276,11 +280,43 @@ def _public_settings() -> dict:
         "daily_greeting_enabled": bool(cfg.get("daily_greeting_enabled", True)),
         "daily_greeting_date": str(cfg.get("daily_greeting_date") or "").strip(),
         "welcome_ack": bool(cfg.get("welcome_ack")),
+        "user_name": str(cfg.get("user_name") or "").strip(),
+        "last_seen_version": str(cfg.get("last_seen_version") or "").strip(),
         "has_gamma_key": bool(cfg.get("gamma_api_key")),
         "gamma_key_masked": mask_key(cfg.get("gamma_api_key", "")),
         "version": APP_VERSION,
         "app_name": APP_NAME,
+        "app_display_name": APP_DISPLAY_NAME,
+        "test_build": IS_TEST_BUILD,
     }
+
+
+def _selected_podcast_voice() -> str:
+    """Selected Edge-TTS voice used to choose the gender-matched podcast voices."""
+    cfg = load_config()
+    voices = normalize_tts_voices(cfg.get("tts_voices"))
+    return str(voices.get("edge") or EDGE_DEFAULT_VOICE)
+
+
+def _normalize_podcast_speakers(raw, selected_voice: str = "") -> dict:
+    """Merge saved podcast speakers with safe defaults and Persian Edge voices."""
+    defaults = podcast_speakers(selected_voice or _selected_podcast_voice())
+    source = raw if isinstance(raw, dict) else {}
+    speakers = {}
+    for key in ("A", "B"):
+        entry = source.get(key) if isinstance(source.get(key), dict) else {}
+        base = defaults[key]
+        name = str(entry.get("name") or base["name"]).strip()[:40] or base["name"]
+        voice = str(entry.get("voice") or base["voice"]).strip()
+        if not voice.startswith("fa-IR-"):
+            voice = base["voice"]
+        speakers[key] = {
+            "name": name,
+            "voice": voice,
+            "gender": base["gender"],
+            "cls": base["cls"],
+        }
+    return speakers
 
 
 def _build_tts_status() -> dict:
@@ -531,6 +567,9 @@ def _suggest_provider_model(provider: str, ids: list[str], current: str = "") ->
         if free_ids:
             return sorted(free_ids)[0]
         return ids[0]
+    if provider == "ollama":
+        # Local models are fully dynamic; keep the first local model if saved one is missing.
+        return current if current in ids else ids[0]
 
     def rank(model_id: str) -> tuple:
         low = model_id.lower()
@@ -542,9 +581,7 @@ def _suggest_provider_model(provider: str, ids: list[str], current: str = "") ->
             return (0 if ("mini" in low or "4o" in low) else 1,
                     0 if ("preview" not in low and "audio" not in low) else 1,
                     len(low), low)
-        # Local Ollama models: prefer common capable families.
-        return (0 if any(k in low for k in ("llama", "qwen", "gemma", "mistral")) else 1,
-                len(low), low)
+        return (len(low), low)
 
     return sorted(ids, key=rank)[0]
 
@@ -893,9 +930,23 @@ def _validate_flashcards(data) -> list[dict]:
     return clean
 
 
-def _validate_quiz(data) -> dict:
+def _clean_question_type(raw) -> str:
+    qtype = str(raw or "mcq").strip().lower().replace("-", "_").replace(" ", "_")
+    aliases = {
+        "multiple_choice": "mcq", "multiplechoice": "mcq", "choice": "mcq",
+        "tf": "true_false", "truefalse": "true_false", "true/false": "true_false",
+        "boolean": "true_false", "fill": "fill_blank", "fill_in_blank": "fill_blank",
+        "blank": "fill_blank", "short": "short_answer", "shortanswer": "short_answer",
+        "open": "short_answer", "long": "essay", "descriptive": "essay",
+    }
+    qtype = aliases.get(qtype, qtype)
+    return qtype if qtype in ("mcq", "true_false", "fill_blank", "short_answer", "essay") else "mcq"
+
+
+def _validate_quiz(data, mode: str = "mcq") -> dict:
     if not isinstance(data, dict):
         raise ValueError("ساختار آزمون نامعتبر است.")
+    mode = str(mode or "mcq").strip().lower()
     title = str(data.get("title") or "آزمون LeCat").strip()
     raw_questions = data.get("questions") or []
     questions = []
@@ -903,25 +954,72 @@ def _validate_quiz(data) -> dict:
         if not isinstance(q, dict):
             continue
         question = str(q.get("question") or "").strip()
-        options = [str(o).strip() for o in (q.get("options") or []) if str(o).strip()]
         explanation = str(q.get("explanation") or "").strip()
-        try:
-            answer_index = int(q.get("answer_index"))
-        except (TypeError, ValueError):
-            answer_index = -1
-        if not question or len(options) < 2:
+        qtype = _clean_question_type(q.get("type") or ("mcq" if mode == "mcq" else ""))
+        if mode == "recall" and qtype in ("mcq", "true_false"):
+            if "____" in question or "___" in question or "جای خالی" in question:
+                qtype = "fill_blank"
+            else:
+                qtype = "short_answer"
+        if not question:
             continue
-        if answer_index < 0 or answer_index >= len(options):
-            continue
-        questions.append({
-            "question": question,
-            "options": options,
-            "answer_index": answer_index,
-            "explanation": explanation,
-        })
+        if qtype in ("mcq", "true_false"):
+            options = [str(o).strip() for o in (q.get("options") or []) if str(o).strip()]
+            if qtype == "true_false" and len(options) < 2:
+                options = ["درست", "غلط"]
+            answer_text = str(q.get("answer") or "").strip()
+            try:
+                answer_index = int(q.get("answer_index"))
+            except (TypeError, ValueError):
+                answer_index = -1
+            if (answer_index < 0 or answer_index >= len(options)) and options:
+                if answer_text:
+                    for oi, opt in enumerate(options):
+                        if opt.strip() == answer_text or answer_text in opt or opt in answer_text:
+                            answer_index = oi
+                            break
+                if qtype == "true_false" and (answer_index < 0 or answer_index >= len(options)):
+                    low = answer_text.strip().lower()
+                    if low in ("true", "درست", "صحیح", "بله", "yes", "1"):
+                        answer_index = 0
+                    elif low in ("false", "غلط", "نادرست", "خیر", "no", "0"):
+                        answer_index = 1
+            if len(options) < 2 or answer_index < 0 or answer_index >= len(options):
+                continue
+            if not answer_text:
+                answer_text = options[answer_index]
+            questions.append({
+                "type": qtype,
+                "question": question,
+                "options": options,
+                "answer_index": answer_index,
+                "answer": answer_text,
+                "explanation": explanation,
+            })
+        else:
+            answer_text = str(q.get("answer") or q.get("answer_text") or "").strip()
+            if not answer_text:
+                continue
+            questions.append({
+                "type": qtype,
+                "question": question,
+                "options": [],
+                "answer_index": -1,
+                "answer": answer_text,
+                "explanation": explanation,
+            })
     if not questions:
         raise ValueError("مدل سوالی تولید نکرد. دوباره تلاش کنید.")
     return {"title": title, "questions": questions}
+
+
+def _normalize_answer_text(text: str) -> str:
+    s = str(text or "").strip().lower()
+    s = s.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    s = s.replace("ي", "ی").replace("ك", "ک").replace("ة", "ه").replace("ۀ", "ه")
+    s = re.sub(r"[\u064B-\u065f\u0670\u0654\u200c\u200d]", "", s)
+    s = re.sub(r"[^\w\u0600-\u06FF]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 
 class LeCatHandler(BaseHTTPRequestHandler):
@@ -1073,7 +1171,8 @@ class LeCatHandler(BaseHTTPRequestHandler):
     # ---------------- GET API ----------------
     def _handle_get(self, path: str, query: dict) -> None:
         if path == "/api/health":
-            self._json(200, {"ok": True, "app_name": APP_NAME, "version": APP_VERSION})
+            self._json(200, {"ok": True, "app_name": APP_NAME, "version": APP_VERSION,
+                             "test_build": IS_TEST_BUILD, "app_display_name": APP_DISPLAY_NAME})
             return
         if path == "/api/settings":
             self._json(200, {"ok": True, "settings": _public_settings()})
@@ -1197,6 +1296,10 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 return
             self._json(200, {"ok": True, "session": session, "messages": self.db.get_messages(sid)})
             return
+        if path == "/api/notes":
+            q = str((query.get("q") or [""])[0] or "").strip()
+            self._json(200, {"ok": True, "notes": self.db.list_notes(q)})
+            return
         if path == "/api/cards":
             cards = self.db.list_cards()
             self._json(200, {"ok": True, "cards": cards, "stats": self.db.cards_stats()})
@@ -1251,6 +1354,8 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 "daily_greeting_enabled": True,
                 "daily_greeting_date": "",
                 "welcome_ack": False,
+                "user_name": "",
+                "last_seen_version": "",
                 "gamma_api_key": "",
             }
             save_config(defaults)
@@ -1312,7 +1417,8 @@ class LeCatHandler(BaseHTTPRequestHandler):
                         for key in ("model", "output_dir", "proxy", "base_url", "available_models", "font_size",
                                     "reminder_enabled", "reminder_time", "reminder_shown_date", "plan_daily_cards", "plan_daily_minutes",
                                     "tts_engine", "tts_voices", "auto_read_enabled", "auto_read_results", "auto_read_quiz_qa",
-                                    "daily_greeting_enabled", "daily_greeting_date", "welcome_ack", "provider", "provider_models"):
+                                    "daily_greeting_enabled", "daily_greeting_date", "welcome_ack",
+                                    "user_name", "last_seen_version", "provider", "provider_models"):
                             if key in backup_cfg and backup_cfg[key] is not None:
                                 cur[key] = backup_cfg[key]
                         save_config(cur)
@@ -1356,6 +1462,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 self.db.clear_quiz_results()
                 self.db.clear_exam_plans()
                 self.db.clear_studio_results()
+                self.db.clear_notes()
             self._json(200, {"ok": True, "removed": removed, "stats": self.db.data_stats()})
             return
 
@@ -1645,12 +1752,24 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 if gdate and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", gdate):
                     raise ValueError("تاریخ خوش‌آمد روزانه باید به شکل YYYY-MM-DD باشد.")
                 cfg["daily_greeting_date"] = gdate
+            if "user_name" in body:
+                cfg["user_name"] = " ".join(str(body.get("user_name") or "").split())[:40]
+            if "last_seen_version" in body:
+                cfg["last_seen_version"] = str(body.get("last_seen_version") or "").strip()[:32]
             if body.get("clear_gamma_key"):
                 cfg["gamma_api_key"] = ""
             elif isinstance(body.get("gamma_api_key"), str) and body["gamma_api_key"].strip():
                 cfg["gamma_api_key"] = body["gamma_api_key"].strip()
             if any(k in body for k in ("provider", "api_key", "clear_key", "base_url", "proxy", "tts_engine")):
                 clear_ai_tts_cache()
+            active_provider = normalize_provider(cfg.get("provider"))
+            pm = cfg.get("provider_models") if isinstance(cfg.get("provider_models"), dict) else {}
+            active_entry = pm.get(active_provider) if isinstance(pm.get(active_provider), dict) else {}
+            active_entry["model"] = str(cfg.get("model") or provider_default_model(active_provider)).strip()
+            active_entry["available"] = list(cfg.get("available_models") or active_entry.get("available") or [])
+            active_entry["base_url"] = str(cfg.get("base_url") or active_entry.get("base_url") or "").strip()
+            pm[active_provider] = active_entry
+            cfg["provider_models"] = pm
             save_config(cfg)
             try:
                 ensure_output_structure()
@@ -1747,6 +1866,29 @@ class LeCatHandler(BaseHTTPRequestHandler):
             if not models:
                 raise GeminiError("هیچ مدل قابل استفاده‌ای برای این سرویس‌دهنده پیدا نشد.")
             ids = [m["id"] for m in models]
+            if provider == "ollama":
+                selected = default_model if default_model in ids else ids[0]
+                pm = cfg.get("provider_models") if isinstance(cfg.get("provider_models"), dict) else {}
+                entry = pm.get("ollama") if isinstance(pm.get("ollama"), dict) else {}
+                entry["model"] = selected
+                entry["available"] = ids
+                if base_url:
+                    entry["base_url"] = base_url
+                pm["ollama"] = entry
+                cfg["provider_models"] = pm
+                if active_provider == "ollama":
+                    cfg["model"] = selected
+                    cfg["available_models"] = ids
+                    if base_url:
+                        cfg["base_url"] = base_url
+                save_config(cfg)
+                self._json(200, {
+                    "ok": True,
+                    "provider": provider,
+                    "models": models,
+                    "suggested_model": selected,
+                })
+                return
             if provider == active_provider:
                 cfg["available_models"] = ids
             else:
@@ -1922,6 +2064,44 @@ class LeCatHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/podcast/export":
+            body = self._read_json()
+            title = str(body.get("title") or "پادکست درسی").strip() or "پادکست درسی"
+            source_title = str(body.get("source_title") or "").strip()
+            speakers = _normalize_podcast_speakers(body.get("speakers"))
+            raw_lines = body.get("lines") if isinstance(body.get("lines"), list) else []
+            lines = []
+            for item in raw_lines:
+                if not isinstance(item, dict):
+                    continue
+                text = str(item.get("text") or "").strip()
+                if not text:
+                    continue
+                speaker = "B" if str(item.get("speaker") or "A").strip().upper() == "B" else "A"
+                lines.append({"speaker": speaker, "text": text[:700]})
+            if not lines:
+                raise ValueError("خطی برای ساخت فایل صوتی وجود ندارد.")
+            cfg = load_config()
+            proxy = cfg.get("proxy", "")
+            chunks: list[bytes] = []
+            for line in lines[:60]:
+                sp = speakers[line["speaker"]]
+                spoken = podcast_line_speech(sp["name"], line["text"])
+                result = synthesize_edge_tts(spoken, voice=sp["voice"], proxy=proxy)
+                chunks.append(result["audio"])
+            audio = b"".join(chunks)
+            if not audio:
+                raise GeminiError("فایل صوتی پادکست ساخته نشد. دوباره تلاش کن.")
+            target_dir = resolve_export_dir("podcast", source_title)
+            saved = unique_path(target_dir, slugify(title, "podcast"), ".mp3")
+            saved.write_bytes(audio)
+            self._json(200, {
+                "ok": True, "path": str(saved), "filename": saved.name,
+                "folder": str(saved.parent), "bytes": len(audio), "lines": len(lines[:60]),
+                "speakers": speakers,
+            })
+            return
+
         if path == "/api/open-folder":
             body = self._read_json()
             file_path = str(body.get("file") or "").strip()
@@ -1936,7 +2116,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
             folder_key = str(body.get("folder") or "").strip()
             source_title = str(body.get("source_title") or "").strip()
             if folder_key:
-                if folder_key in ("quiz", "flashcards", "summary", "translation", "study_guide", "presentation", "plan", "other"):
+                if folder_key in ("quiz", "flashcards", "summary", "translation", "study_guide", "presentation", "podcast", "plan", "other"):
                     target = resolve_export_dir(folder_key, source_title)
                 else:
                     target = _validate_output_path(Path(folder_key))
@@ -2006,6 +2186,79 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 "quizzes": self.db.quiz_stats(),
                 "wrong_questions": len(self.db.list_wrong_questions()),
             })
+            return
+
+        if path == "/api/quiz/grade":
+            body = self._read_json()
+            question = str(body.get("question") or "").strip()
+            qtype = _clean_question_type(body.get("type") or "short_answer")
+            if qtype in ("mcq", "true_false"):
+                qtype = "short_answer"
+            reference = str(body.get("reference_answer") or body.get("answer") or "").strip()
+            user_answer = str(body.get("user_answer") or "").strip()
+            explanation = str(body.get("explanation") or "").strip()
+            if not question or not reference:
+                raise ValueError("اطلاعات سوال برای تصحیح کامل نیست.")
+            if not user_answer:
+                raise ValueError("اول پاسخت را بنویس.")
+            if qtype == "fill_blank" and _normalize_answer_text(user_answer) == _normalize_answer_text(reference):
+                self._json(200, {
+                    "ok": True, "correct": True, "score": 100,
+                    "feedback": "پاسخ درست است.", "method": "local",
+                })
+                return
+            client = _client_from_config()
+            user_prompt = prompts.GRADE_ANSWER_USER.format(
+                question=question, qtype=qtype, reference=reference,
+                explanation=explanation or "—", user_answer=user_answer,
+            )
+            raw = client.generate_json(prompts.GRADE_ANSWER_SYSTEM, user_prompt, prompts.GRADE_ANSWER_SCHEMA)
+            if not isinstance(raw, dict):
+                raise GeminiError("نتیجه ارزیابی قابل خواندن نبود. دوباره تلاش کن.")
+            correct = bool(raw.get("correct"))
+            score = _clamp_int(raw.get("score"), 0, 100, 100 if correct else 0)
+            feedback = str(raw.get("feedback") or "").strip()
+            if not feedback:
+                feedback = "پاسخ درست است." if correct else "پاسخ کامل نیست؛ پاسخ درست را ببین و دوباره تلاش کن."
+            self._json(200, {
+                "ok": True, "correct": correct, "score": score,
+                "feedback": feedback, "method": "ai",
+            })
+            return
+
+        if path == "/api/notes":
+            body = self._read_json()
+            title = str(body.get("title") or "").strip() or "یادداشت"
+            content = str(body.get("content") or "")
+            tags = str(body.get("tags") or "").strip()
+            source_title = str(body.get("source_title") or "").strip()
+            source_id = None
+            try:
+                if body.get("source_id"):
+                    source_id = int(body.get("source_id"))
+            except (TypeError, ValueError):
+                source_id = None
+            if source_id:
+                src = self.db.get_source(source_id)
+                if src:
+                    if not source_title:
+                        source_title = src.get("title") or ""
+                else:
+                    source_id = None
+            note_id = None
+            try:
+                if body.get("id"):
+                    note_id = int(body.get("id"))
+            except (TypeError, ValueError):
+                note_id = None
+            if note_id:
+                note = self.db.update_note(note_id, title, content, tags, source_id, source_title)
+                if not note:
+                    self._error(404, "یادداشت پیدا نشد.")
+                    return
+            else:
+                note = self.db.add_note(title, content, tags, source_id, source_title)
+            self._json(200, {"ok": True, "note": note, "notes": self.db.list_notes()})
             return
 
         if path == "/api/cards":
@@ -2102,11 +2355,16 @@ class LeCatHandler(BaseHTTPRequestHandler):
             contents = [{"role": "user", "parts": [{"text": message}]}]
 
         system_prompt = prompts.INTERACTIVE_TEACHER_SYSTEM if bool(body.get("interactive")) else prompts.TUTOR_SYSTEM
+        user_name = str(cfg.get("user_name") or "").strip()
+        if user_name:
+            system_prompt += f"\n\nنام کاربر «{user_name}» است؛ در صورت مناسب او را با نامش صدا بزن."
+        citations: list[dict] = []
         if raw_sources:
             query_text = " ".join(
                 (m.get("content") or "") for m in history[-4:]
             ) or message
-            context_text, _info = build_chat_context(raw_sources, query_text)
+            context_text, ctx_info = build_chat_context(raw_sources, query_text)
+            citations = ctx_info.get("citations") or []
             system_prompt += "\n\n" + prompts.SOURCE_GROUNDING_NOTE + "\n\n" + context_text
 
         client = _client_from_config()
@@ -2127,14 +2385,16 @@ class LeCatHandler(BaseHTTPRequestHandler):
 
         try:
             send_event({"type": "start", "session_id": sid})
+            if citations:
+                send_event({"type": "citations", "citations": citations})
             accumulated: list[str] = []
             for piece in client.stream_content(contents, system_prompt=system_prompt, on_status=on_status):
                 accumulated.append(piece)
                 send_event({"type": "delta", "text": piece})
             full_text = "".join(accumulated).strip()
             if full_text:
-                saved = self.db.add_message(sid, "assistant", full_text)
-                send_event({"type": "done", "session_id": sid, "message_id": saved["id"]})
+                saved = self.db.add_message(sid, "assistant", full_text, citations=citations)
+                send_event({"type": "done", "session_id": sid, "message_id": saved["id"], "citations": citations})
             else:
                 send_event({"type": "error", "error": "پاسخ خالی از مدل دریافت شد. دوباره تلاش کنید."})
         except (GeminiError, BrokenPipeError, ConnectionResetError) as exc:
@@ -2431,18 +2691,76 @@ class LeCatHandler(BaseHTTPRequestHandler):
 
         if action == "quiz":
             count = _resolve_count(body.get("count"), "quiz", sources, 3, 40, 8)
-            user_prompt = prompts.QUIZ_USER.format(
-                sources=context,
-                instruction=instruction or "مفاهیم اصلی و نکات مهم منبع را بسنج.",
-                count=count,
-            )
-            raw = client.generate_json(prompts.QUIZ_SYSTEM, user_prompt, prompts.QUIZ_SCHEMA)
+            quiz_mode = str(body.get("quiz_mode") or body.get("mode") or "mcq").strip().lower()
+            if quiz_mode not in ("mcq", "mixed", "recall"):
+                quiz_mode = "mcq"
+            instruction_text = instruction or "مفاهیم اصلی و نکات مهم منبع را بسنج."
+            if quiz_mode == "mixed":
+                user_prompt = prompts.QUIZ_MIXED_USER.format(
+                    sources=context, instruction=instruction_text, count=count,
+                )
+                raw = client.generate_json(prompts.QUIZ_MIXED_SYSTEM, user_prompt, prompts.QUIZ_MIXED_SCHEMA)
+            elif quiz_mode == "recall":
+                user_prompt = prompts.QUIZ_RECALL_USER.format(
+                    sources=context, instruction=instruction_text, count=count,
+                )
+                raw = client.generate_json(prompts.QUIZ_RECALL_SYSTEM, user_prompt, prompts.QUIZ_MIXED_SCHEMA)
+            else:
+                user_prompt = prompts.QUIZ_USER.format(
+                    sources=context, instruction=instruction_text, count=count,
+                )
+                raw = client.generate_json(prompts.QUIZ_SYSTEM, user_prompt, prompts.QUIZ_SCHEMA)
             try:
-                quiz = _validate_quiz(raw)
+                quiz = _validate_quiz(raw, mode=quiz_mode)
             except ValueError as exc:
                 raise GeminiError(str(exc)) from None
             quiz["source_title"] = source_title
+            quiz["quiz_mode"] = quiz_mode
             self._json(200, {"ok": True, "type": "quiz", "quiz": quiz, "source_title": source_title})
+            return
+
+        if action == "podcast":
+            instruction_text = instruction or "یک گفتگوی کوتاه و جذاب برای مرور منبع بساز."
+            user_prompt = prompts.PODCAST_USER.format(sources=context, instruction=instruction_text)
+            raw = client.generate_json(prompts.PODCAST_SYSTEM, user_prompt, prompts.PODCAST_SCHEMA)
+            lines = []
+            if isinstance(raw, dict):
+                for item in raw.get("lines") or []:
+                    if not isinstance(item, dict):
+                        continue
+                    text = str(item.get("text") or "").strip()
+                    if not text:
+                        continue
+                    sp = str(item.get("speaker") or "A").strip().upper()
+                    speaker = "B" if sp in ("B", "2", "HOST2", "SECOND") else "A"
+                    lines.append({"speaker": speaker, "text": text[:700]})
+            if len(lines) < 2:
+                raise GeminiError("گفتگوی پادکست ساخته نشد. دوباره تلاش کن.")
+            lines = lines[:24]
+            title = str((raw or {}).get("title") or f"پادکست - {sources[0]['title']}").strip() if isinstance(raw, dict) else f"پادکست - {sources[0]['title']}"
+            speakers = podcast_speakers(_selected_podcast_voice())
+            podcast_data = {
+                "title": title,
+                "source_title": source_title,
+                "source_id": sources[0].get("id"),
+                "lines": lines,
+                "speakers": speakers,
+            }
+            saved_history = self.db.add_studio_result(
+                "podcast", title, source_title, podcast_data,
+                {
+                    "category": "podcast",
+                    "source_id": sources[0].get("id"),
+                    "line_count": len(lines),
+                    "speaker_names": [speakers["A"]["name"], speakers["B"]["name"]],
+                },
+            )
+            self._json(200, {
+                "ok": True, "type": "podcast", "title": title,
+                "source_title": source_title, "source_id": sources[0].get("id"),
+                "lines": lines, "speakers": speakers,
+                "history_id": saved_history["id"],
+            })
             return
 
         raise ValueError("عملیات خواسته‌شده پشتیبانی نمی‌شود.")
@@ -2490,6 +2808,11 @@ class LeCatHandler(BaseHTTPRequestHandler):
         m_quiz = re.fullmatch(r"/api/quiz/results/(\d+)", path)
         if m_quiz:
             removed = self.db.delete_quiz_result(int(m_quiz.group(1)))
+            self._json(200, {"ok": True, "removed": removed})
+            return
+        m_note = re.fullmatch(r"/api/notes/(\d+)", path)
+        if m_note:
+            removed = self.db.delete_note(int(m_note.group(1)))
             self._json(200, {"ok": True, "removed": removed})
             return
         m = re.fullmatch(r"/api/sources/(\d+)", path)

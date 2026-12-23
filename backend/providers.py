@@ -13,12 +13,22 @@ import time
 import urllib.error
 import urllib.request
 from typing import Callable, Iterable, Iterator
+from urllib.parse import urlparse
 
 from .config import PROVIDER_LABELS, provider_default_base_url, provider_default_model
 from .gemini import GeminiError
 
 OPENAI_COMPAT_PROVIDERS = ("openai", "openrouter", "ollama", "deepseek", "groq", "xai", "mistral", "requesty", "tokenrouter", "freepi", "megaseek")
 DEFAULT_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+OLLAMA_NOT_RUNNING = "Ollama در حال اجرا نیست؛ برنامه Ollama را باز کن."
+
+
+def _is_local_base_url(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").strip().lower()
+    except Exception:
+        return False
+    return host in ("127.0.0.1", "localhost", "::1") or host.startswith("127.")
 
 
 def _extract_provider_error(body: str) -> tuple[str, str]:
@@ -193,6 +203,13 @@ class OpenAICompatClient:
         self.timeout = timeout
         self.proxy = (proxy or "").strip()
         self.base_url = (base_url or provider_default_base_url(self.provider)).strip().rstrip("/")
+        if self.provider == "ollama":
+            if not self.base_url:
+                self.base_url = "http://127.0.0.1:11434/v1"
+            if not re.search(r"/v\d+$", self.base_url):
+                self.base_url += "/v1"
+            # Local Ollama requests must never go through a proxy.
+            self.proxy = ""
         self.fallback_models = [str(m) for m in (fallback_models or []) if str(m).strip()]
         self.on_model_used = on_model_used
         self.last_used_model: str | None = None
@@ -212,6 +229,8 @@ class OpenAICompatClient:
             )
 
     def _opener(self) -> urllib.request.OpenerDirector:
+        if self.provider == "ollama" or _is_local_base_url(self.base_url):
+            return urllib.request.build_opener(urllib.request.ProxyHandler({}))
         if not self.proxy:
             return urllib.request.build_opener()
         proxy = self.proxy
@@ -231,7 +250,7 @@ class OpenAICompatClient:
             "Accept": accept,
             "User-Agent": DEFAULT_USER_AGENT,
         }
-        if self.api_key:
+        if self.api_key and self.provider != "ollama":
             headers["Authorization"] = f"Bearer {self.api_key}"
         if self.provider in ("openrouter", "requesty"):
             headers["HTTP-Referer"] = "https://lecat.local"
@@ -253,15 +272,24 @@ class OpenAICompatClient:
         except GeminiError:
             raise
         except urllib.error.URLError as exc:
+            if self.provider == "ollama":
+                raise GeminiError(OLLAMA_NOT_RUNNING) from exc
             raise GeminiError(
-                f"اتصال به {self.label} برقرار نشد. اتصال اینترنت و آدرس سرویس را بررسی کن"
-                + (" و مطمئن شو Ollama روی سیستم در حال اجراست." if self.provider == "ollama" else ".")
+                f"اتصال به {self.label} برقرار نشد. اتصال اینترنت و آدرس سرویس را بررسی کن."
             ) from exc
         except TimeoutError as exc:
+            if self.provider == "ollama":
+                raise GeminiError(OLLAMA_NOT_RUNNING) from exc
             raise GeminiError(
                 f"درخواست به {self.label} بیش از حد طول کشید. دوباره تلاش کن.",
                 transient=True,
                 retry_delay=2.0,
+            ) from exc
+        except OSError as exc:
+            if self.provider == "ollama":
+                raise GeminiError(OLLAMA_NOT_RUNNING) from exc
+            raise GeminiError(
+                f"اتصال به {self.label} برقرار نشد. اتصال اینترنت و آدرس سرویس را بررسی کن."
             ) from exc
 
     @staticmethod
@@ -287,16 +315,13 @@ class OpenAICompatClient:
 
     def _build_payload(self, model: str, contents: list[dict], system_prompt: str | None,
                        temperature: float, max_tokens: int, stream: bool) -> dict:
-        payload = {
+        return {
             "model": model,
             "messages": self._contents_to_messages(contents, system_prompt),
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": stream,
         }
-        if self.provider == "ollama":
-            payload["options"] = {"temperature": temperature, "num_predict": max_tokens}
-        return payload
 
     def _generate_once(self, model: str, contents: list[dict], system_prompt: str | None,
                        temperature: float, max_tokens: int) -> str:
@@ -459,8 +484,42 @@ class OpenAICompatClient:
                     continue
         raise GeminiError("خروجی JSON مدل قابل خواندن نبود. دوباره تلاش کن.")
 
+    def _ollama_get_json(self, url: str):
+        req = urllib.request.Request(url, headers=self._headers(), method="GET")
+        try:
+            with self._opener().open(req, timeout=min(self.timeout, 15)) as resp:
+                body = resp.read().decode("utf-8", errors="replace")
+        except Exception as exc:
+            raise GeminiError(OLLAMA_NOT_RUNNING) from exc
+        try:
+            return json.loads(body)
+        except json.JSONDecodeError as exc:
+            raise GeminiError("پاسخ لیست مدل‌های Ollama قابل خواندن نبود.") from exc
+
     def _list_raw_model_items(self) -> list[dict]:
         self._require_key()
+        if self.provider == "ollama":
+            # Primary: OpenAI-compatible /v1/models. Fallback: native /api/tags.
+            try:
+                data = self._ollama_get_json(f"{self.base_url}/models")
+                raw = data.get("data") if isinstance(data, dict) else None
+                if not isinstance(raw, list):
+                    raw = data.get("models") if isinstance(data, dict) else None
+                if isinstance(raw, list) and raw:
+                    return [item for item in raw if isinstance(item, dict)]
+            except Exception:
+                pass
+            root = self.base_url[:-3] if self.base_url.endswith("/v1") else self.base_url
+            data = self._ollama_get_json(root.rstrip("/") + "/api/tags")
+            raw = data.get("models") if isinstance(data, dict) else None
+            items = []
+            for item in raw or []:
+                if not isinstance(item, dict):
+                    continue
+                model_id = str(item.get("name") or item.get("model") or item.get("id") or "").strip()
+                if model_id:
+                    items.append({"id": model_id, "name": model_id})
+            return items
         req = urllib.request.Request(f"{self.base_url}/models", headers=self._headers(), method="GET")
         with self._open(req, None) as resp:
             body = resp.read().decode("utf-8", errors="replace")
@@ -483,6 +542,13 @@ class OpenAICompatClient:
         for item in items:
             model_id = str(item.get("id") or item.get("name") or "").strip()
             if not model_id or model_id in seen:
+                continue
+            if self.provider == "ollama":
+                # Only local models: hide cloud-hosted Ollama models.
+                if ":cloud" in model_id.lower():
+                    continue
+                seen.add(model_id)
+                models.append({"id": model_id, "display_name": str(item.get("name") or model_id)})
                 continue
             if self.provider == "requesty":
                 api = str(item.get("api") or "chat").strip().lower()
@@ -518,6 +584,9 @@ class OpenAICompatClient:
         elif self.provider == "openrouter":
             # Free models first, then cheaper/mini ones, to keep the list useful.
             models.sort(key=lambda m: (0 if m["id"].endswith(":free") else 1, m["id"]))
+        elif self.provider == "ollama":
+            # Keep the order returned by the local Ollama server.
+            pass
         else:
             models.sort(key=lambda m: m["id"])
         for m in models:

@@ -161,10 +161,23 @@ def build_chat_context(
         blocks.append("\n".join(lines))
 
     context = "\n\n".join(blocks) if blocks else "هیچ متنی از منابع انتخاب‌شده در دسترس نیست."
+    citations = []
+    for src, page in selected[:8]:
+        text = (page.get("text") or "").strip()
+        if not text:
+            continue
+        snippet = " ".join(text.split())[:320]
+        citations.append({
+            "source_id": src.get("id"),
+            "source_title": src.get("title") or "منبع",
+            "page": page.get("page"),
+            "snippet": snippet,
+        })
     info = {
         "total_pages": total_pages,
         "selected_pages": len(selected),
         "chars": sum(len(p.get("text") or "") for _, p in selected),
         "mode": "full" if include_all else "retrieval",
+        "citations": citations,
     }
     return context, info

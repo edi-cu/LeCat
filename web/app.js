@@ -11,6 +11,7 @@ const PAGE_META = {
   quiz: ['آزمون و سنجش', 'آمادگی‌ات را با سوال‌های منبع‌محور بسنج'],
   'summary-translate': ['خلاصه و ترجمه', 'خلاصه‌سازی و ترجمه منبع‌های درسی'],
   'study-guide': ['کمک آموزشی', 'ساخت کمک آموزشی ساختاریافته از منبع'],
+  notebook: ['دفترچه یادداشت', 'یادداشت‌برداری کنار منابع با برچسب و جستجو'],
   progress: ['پیشرفت من', 'زنجیره مطالعه، مرورها و نتیجه آزمون‌ها'],
   settings: ['تنظیمات', 'سرویس‌دهنده، مدل و اطلاعات برنامه'],
 };
@@ -18,6 +19,24 @@ const PAGE_META = {
 const KIND_LABELS = {
   pdf: 'PDF', docx: 'DOCX', pptx: 'PPTX', text: 'متن', html: 'HTML',
 };
+
+const QUIZ_TYPE_META = {
+  mcq: 'چهارگزینه‌ای',
+  true_false: 'درست / غلط',
+  fill_blank: 'جای خالی',
+  short_answer: 'پاسخ کوتاه',
+  essay: 'تشریحی',
+};
+
+function quizQuestionType(q) {
+  const t = String((q && q.type) || 'mcq').toLowerCase();
+  if (t === 'mcq' || t === 'true_false' || t === 'fill_blank' || t === 'short_answer' || t === 'essay') return t;
+  return 'mcq';
+}
+
+function isOpenQuizType(type) {
+  return !['mcq', 'true_false'].includes(String(type || 'mcq').toLowerCase());
+}
 
 const THINKING_PHRASES = [
   'یه لحظه… دارم فکرم را جمع می‌کنم 🐾',
@@ -52,7 +71,20 @@ const state = {
   quiz: null,
   quizIndex: 0,
   quizSelected: null,
+  quizOpenAnswer: '',
+  quizGrading: false,
   quizSubmitted: false,
+  podcast: null,
+  podcastIndex: 0,
+  podcastPlaying: false,
+  podcastSeq: 0,
+  podcastAudio: null,
+  podcastSpeed: 1,
+  podcastSavedPath: '',
+  podcastStageOpen: false,
+  notes: [],
+  currentNoteId: null,
+  notesQuery: '',
   quizAnswers: [],
   quizTimed: false,
   quizTimeLimit: 0,
@@ -106,8 +138,8 @@ const state = {
   examPlans: [],
   currentExamPlan: null,
   selectedSourceIds: new Set(),
-  studioHistory: { summary: [], translation: [], study_guide: [], presentation: [] },
-  studioHistoryCollapsed: { summary: true, translation: true, study_guide: true, presentation: true },
+  studioHistory: { summary: [], translation: [], study_guide: [], presentation: [], podcast: [] },
+  studioHistoryCollapsed: { summary: true, translation: true, study_guide: true, presentation: true, podcast: true },
   updateInfo: null,
   updateStatus: null,
   updatePollTimer: null,
@@ -323,6 +355,12 @@ function escapeHtml(text) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function getUserName(fallback = 'دوست من') {
+  const raw = state && state.settings && state.settings.user_name ? String(state.settings.user_name) : '';
+  const name = raw.replace(/\s+/g, ' ').trim();
+  return name || fallback;
 }
 
 function toast(message, type = '', opts = {}) {
@@ -623,6 +661,7 @@ function dueLabel(dueIso) {
 
 /* ===================== Modal ===================== */
 let modalCloseHandler = null;
+let modalAfterClose = null;
 
 function openModal(title, bodyHtml, buttons = [], opts = {}) {
   const backdrop = $('#modal-backdrop');
@@ -643,6 +682,7 @@ function openModal(title, bodyHtml, buttons = [], opts = {}) {
     });
     foot.appendChild(el);
   });
+  modalAfterClose = typeof opts.onClose === 'function' ? opts.onClose : null;
   backdrop.hidden = false;
   playSound('open');
   if (opts.onOpen) opts.onOpen(body, foot);
@@ -656,6 +696,11 @@ function closeModal() {
   $('#modal-body').innerHTML = '';
   $('#modal-foot').innerHTML = '';
   if (wasOpen) playSound('close');
+  const after = modalAfterClose;
+  modalAfterClose = null;
+  if (wasOpen && typeof after === 'function') {
+    try { after(); } catch (e) { /* ignore */ }
+  }
 }
 
 function confirmDialog(title, text, okLabel = 'تایید', danger = true) {
@@ -677,6 +722,7 @@ function confirmDialog(title, text, okLabel = 'تایید', danger = true) {
 
 /* ===================== Navigation ===================== */
 function closeStudioPanelsOnLeave() {
+  if (typeof setPodcastStageOpen === 'function') setPodcastStageOpen(false);
   if (state.stResult) {
     state.stResult = null;
     renderStudioResult('st', null);
@@ -690,7 +736,7 @@ function closeStudioPanelsOnLeave() {
     state.presentationSavedPath = '';
     renderPresentation();
   }
-  ['summary', 'translation', 'study_guide', 'presentation'].forEach((kind) => {
+  ['summary', 'translation', 'study_guide', 'presentation', 'podcast'].forEach((kind) => {
     state.studioHistoryCollapsed[kind] = true;
   });
   Object.keys(STUDIO_HISTORY_UI).forEach((kind) => updateStudioHistoryCollapse(kind));
@@ -704,6 +750,7 @@ function switchView(view) {
   const viewChanged = !!state.currentView && state.currentView !== view;
   if (viewChanged) {
     resetSpeakButtons();
+    if (typeof stopPodcast === 'function') stopPodcast();
     closeStudioPanelsOnLeave();
     closeOutputGroupsOnLeave();
     playSound('nav');
@@ -736,6 +783,11 @@ function switchView(view) {
     refreshStudyGuideSources();
     loadStudioHistory('study_guide');
     loadStudioHistory('presentation');
+    loadStudioHistory('podcast');
+  }
+  if (view === 'notebook') {
+    refreshNotebookSources();
+    loadNotes();
   }
   if (view === 'progress') {
     fillSourceSelect($('#exam-source'));
@@ -744,7 +796,9 @@ function switchView(view) {
     loadExamPlans();
   }
   if (view === 'settings') {
-    loadSettings();
+    loadSettings().then(() => {
+      if (currentProviderTab() === 'ollama') fetchOllamaModels(true).catch(() => {});
+    }).catch(() => {});
     loadTtsStatus(true);
     loadDataStats();
     loadOutputFiles();
@@ -807,7 +861,7 @@ async function loadDataStats() {
   try {
     const data = await api('/api/data/stats');
     const s = data.stats || {};
-    box.textContent = `${faNum(s.sources || 0)} منبع • ${faNum(s.cards || 0)} فلش‌کارت • ${faNum(s.sessions || 0)} گفتگو`;
+    box.textContent = `${faNum(s.sources || 0)} منبع • ${faNum(s.cards || 0)} فلش‌کارت • ${faNum(s.sessions || 0)} گفتگو • ${faNum(s.notes || 0)} یادداشت`;
     renderStorageUsage(data.storage || {});
   } catch (err) {
     box.textContent = 'خواندن آمار ناموفق بود.';
@@ -824,6 +878,7 @@ const OUTPUT_CATEGORY_META = {
   translation: { label: 'ترجمه', icon: '🌐', folder: 'ترجمه' },
   study_guide: { label: 'کمک‌آموزشی', icon: '📘', folder: 'کمک‌آموزشی' },
   presentation: { label: 'پاورپوینت‌ها', icon: '📊', folder: 'پاورپوینت‌ها' },
+  podcast: { label: 'پادکست‌ها', icon: '🎧', folder: 'پادکست‌ها' },
   quiz: { label: 'آزمون‌ها', icon: '🧪', folder: 'آزمون‌ها' },
   flashcards: { label: 'فلش‌کارت‌ها', icon: '🃏', folder: 'فلش‌کارت‌ها' },
   plan: { label: 'برنامه مطالعه', icon: '🗓️', folder: 'برنامه مطالعه' },
@@ -873,7 +928,7 @@ function renderOutputFiles(files, total = files.length) {
     list.innerHTML = '<p class="muted" style="margin:0;line-height:1.9">با گرفتن خروجی از بخش‌های مختلف، فایل‌ها اینجا به تفکیک بخش نمایش داده می‌شوند تا بتوانی پوشه‌شان را باز کنی یا حذفشان کنی.</p>';
     return;
   }
-  const order = ['summary', 'translation', 'study_guide', 'presentation', 'quiz', 'flashcards', 'plan', 'other'];
+  const order = ['summary', 'translation', 'study_guide', 'presentation', 'podcast', 'quiz', 'flashcards', 'plan', 'other'];
   list.innerHTML = order.filter((cat) => groups.has(cat)).map((cat) => {
     const meta = OUTPUT_CATEGORY_META[cat] || OUTPUT_CATEGORY_META.other;
     const items = groups.get(cat) || [];
@@ -1673,12 +1728,14 @@ function setProviderTabUI(tab) {
   $$('.provider-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.providerTab === tab));
 }
 
-function fillModelSelect(select, models, current) {
+function fillModelSelect(select, models, current, opts = {}) {
   if (!select) return;
+  const emptyLabel = opts.emptyLabel || '— کلید API را وارد کن تا مدل‌ها خودکار دریافت شوند —';
+  const keepMissingCurrent = opts.keepMissingCurrent !== false;
   const ids = Array.from(new Set((Array.isArray(models) ? models : []).map(String).filter(Boolean)));
-  if (current && !ids.includes(current)) ids.unshift(current);
+  if (keepMissingCurrent && current && !ids.includes(current)) ids.unshift(current);
   if (!ids.length) {
-    select.innerHTML = '<option value="">— کلید API را وارد کن تا مدل‌ها خودکار دریافت شوند —</option>';
+    select.innerHTML = `<option value="">${escapeHtml(emptyLabel)}</option>`;
     select.disabled = true;
     select.value = '';
     return;
@@ -1782,13 +1839,14 @@ function applySettingsUI() {
     fillModelSelect(
       ollamaModel,
       isOllama ? (s.available_models || []) : (state.ollamaModels || []),
-      isOllama ? (s.model || '') : (state.ollamaModel || '')
+      isOllama ? (s.model || '') : (state.ollamaModel || ''),
+      { emptyLabel: '— مدل محلی نصب نشده —', keepMissingCurrent: false }
     );
     const ohint = $('#ollama-models-hint');
     if (ohint) {
       ohint.textContent = isOllama && (s.available_models || []).length
         ? `${faNum((s.available_models || []).length)} مدل محلی از Ollama دریافت شد.`
-        : 'مدل‌های نصب‌شده روی Ollama را دریافت کن.';
+        : 'برای دریافت مدل‌های نصب‌شده، «بروزرسانی مدل‌ها» را بزن.';
     }
   }
   if (!isOllama && s.has_key && !(s.available_models || []).length && !state.modelsAutoFetch) {
@@ -1804,6 +1862,13 @@ function applySettingsUI() {
   if (outputInput) {
     outputInput.value = s.output_dir || '';
     outputInput.placeholder = s.default_output_dir || 'پوشه پیش‌فرض برنامه';
+  }
+  const userNameInput = $('#user-name-input');
+  if (userNameInput) userNameInput.value = s.user_name || '';
+  const emptyChatTitle = document.querySelector('#empty-chat h2');
+  if (emptyChatTitle) {
+    const uname = getUserName('');
+    emptyChatTitle.textContent = uname ? `سلام ${uname}! من LeCat هستم 🐱` : 'سلام! من LeCat هستم 🐱';
   }
   const proxyInput = $('#proxy-input');
   if (proxyInput) proxyInput.value = s.proxy || '';
@@ -1855,7 +1920,14 @@ function applySettingsUI() {
   const outDir = $('#about-output-dir');
   if (outDir) outDir.textContent = s.output_dir || '—';
   const ver = $('#about-version');
-  if (ver) ver.textContent = s.version || '1.0.0';
+  if (ver) ver.textContent = s.version || '1.1.0';
+  const sidebarVer = $('#sidebar-version');
+  if (sidebarVer && s.version) sidebarVer.textContent = `LeCat v${s.version}`;
+  const testBadge = $('#test-build-badge');
+  if (testBadge) testBadge.hidden = !s.test_build;
+  if (s.test_build && s.version) {
+    document.title = `LeCat ${s.version} — نسخه آزمایشی`;
+  }
   renderSetupBanner();
   renderUpdateAll();
 }
@@ -1892,8 +1964,8 @@ async function switchProviderTab(tab) {
     }
     await loadSettings();
     loadTtsStatus(true);
-    if (tab === 'ollama' && !((state.settings && state.settings.available_models) || []).length) {
-      fetchOllamaModels(true).catch(() => {});
+    if (tab === 'ollama') {
+      await fetchOllamaModels(true).catch(() => {});
     }
   } catch (err) {
     toast(err.message, 'err');
@@ -1981,6 +2053,7 @@ function collectSettingsPayload(includeModel = true) {
     payload.plan_daily_cards = Number(($('#plan-daily-cards') && $('#plan-daily-cards').value) || 20);
     payload.plan_daily_minutes = Number(($('#plan-daily-minutes') && $('#plan-daily-minutes').value) || 30);
     payload.tts_engine = ($('#tts-engine-select') && $('#tts-engine-select').value) || 'edge';
+    payload.user_name = ($('#user-name-input') && $('#user-name-input').value.trim()) || '';
     const gammaKeyEl = $('#gamma-settings-key-input');
     if (gammaKeyEl && gammaKeyEl.value.trim()) payload.gamma_api_key = gammaKeyEl.value.trim();
   }
@@ -2033,6 +2106,32 @@ async function changeOllamaModel() {
   }
 }
 
+async function saveUserName() {
+  const input = $('#user-name-input');
+  if (!input) return;
+  const name = String(input.value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const btn = $('#save-user-name-btn');
+  const original = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'در حال ذخیره…';
+  }
+  try {
+    const data = await api('/api/settings', { method: 'POST', body: { user_name: name } });
+    if (data.settings) state.settings = data.settings;
+    if (state.messages && state.messages.length) renderMessages();
+    applySettingsUI();
+    toast(name ? `نام «${name}» ذخیره شد.` : 'نام پاک شد.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  }
+}
+
 async function saveSettings() {
   const btn = $('#save-settings-btn');
   const prevReminder = state.settings
@@ -2047,6 +2146,7 @@ async function saveSettings() {
     const payload = collectSettingsPayload(true);
     await api('/api/settings', { method: 'POST', body: payload });
     await loadSettings();
+    if (state.messages && state.messages.length) renderMessages();
     loadTtsStatus(true);
     if (state.settings && state.settings.reminder_enabled) {
       ensureNotificationPermission();
@@ -2138,6 +2238,7 @@ async function fetchAvailableModels(silent = false) {
 async function fetchOllamaModels(silent = false) {
   const btn = $('#fetch-ollama-models-btn');
   const box = $('#ollama-detecting');
+  const hint = $('#ollama-models-hint');
   const base = ((($('#ollama-base-url-input') && $('#ollama-base-url-input').value.trim()) || OLLAMA_DEFAULT_URL)).replace(/\/+$/, '');
   if (btn) btn.disabled = true;
   if (box) box.hidden = false;
@@ -2148,18 +2249,26 @@ async function fetchOllamaModels(silent = false) {
     const chosen = data.suggested_model || ids[0] || '';
     state.ollamaModels = ids;
     state.ollamaModel = chosen;
-    fillModelSelect($('#ollama-model-input'), ids, chosen);
-    const hint = $('#ollama-models-hint');
+    state.ollamaBaseUrl = base;
+    fillModelSelect($('#ollama-model-input'), ids, chosen, { emptyLabel: '— مدل محلی نصب نشده —', keepMissingCurrent: false });
     if (hint) hint.textContent = `${faNum(models.length)} مدل محلی از Ollama دریافت شد.`;
-    if (currentProviderTab() === 'ollama' && state.settings) {
+    if (state.settings) {
       state.settings.available_models = ids;
       state.settings.model = chosen;
-      if (chosen) await api('/api/settings', { method: 'POST', body: { provider: 'ollama', model: chosen } }).catch(() => {});
+      state.settings.base_url = base;
     }
-    if (!silent) toast('لیست مدل‌های Ollama دریافت شد.', 'ok');
+    if (chosen) {
+      try {
+        const saved = await api('/api/settings', { method: 'POST', body: { provider: 'ollama', base_url: base, model: chosen } });
+        if (saved.settings) state.settings = saved.settings;
+      } catch (e) { /* model is already saved by the models endpoint */ }
+    }
+    if (!silent) toast(`لیست مدل‌های Ollama دریافت شد${chosen ? `؛ مدل «${chosen}» انتخاب شد` : ''}.`, 'ok');
     return data;
   } catch (err) {
-    if (!silent) toast(err.message, 'err');
+    const message = err.message || 'Ollama در حال اجرا نیست؛ برنامه Ollama را باز کن.';
+    if (hint) hint.textContent = message;
+    toast(message, 'err');
     throw err;
   } finally {
     if (btn) btn.disabled = false;
@@ -2570,7 +2679,7 @@ function openChatSearchModal() {
     results.innerHTML = matches.map(({ msg, index }) => {
       const snippet = msg.content.length > 180 ? `${msg.content.slice(0, 180)}…` : msg.content;
       return `<button class="search-item" data-msg-index="${index}">
-        <span class="snippet"><strong>${msg.role === 'user' ? 'تو' : 'LeCat'}:</strong> ${highlightMatch(snippet, q)}</span>
+        <span class="snippet"><strong>${msg.role === 'user' ? escapeHtml(getUserName('تو')) : 'LeCat'}:</strong> ${highlightMatch(snippet, q)}</span>
       </button>`;
     }).join('');
     results.querySelectorAll('.search-item').forEach((btn) => {
@@ -2611,33 +2720,88 @@ function renderMessages() {
   empty.hidden = has;
   box.innerHTML = '';
   state.messages.forEach((msg) => {
-    box.appendChild(buildMessageEl(msg.role, msg.content));
+    box.appendChild(buildMessageEl(msg.role, msg.content, msg.citations || []));
   });
   if (has) scrollChat();
 }
 
-function buildMessageEl(role, content) {
+function createCitationList(citations) {
+  const list = Array.isArray(citations) ? citations.filter((c) => c && c.source_title) : [];
+  if (!list.length) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-citations';
+  wrap.innerHTML = '<span class="msg-citations-label">منابع این پاسخ:</span>';
+  list.forEach((c, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'citation-chip';
+    const pageLabel = c.page ? ` • بخش ${faNum(c.page)}` : '';
+    btn.textContent = `📄 ${c.source_title}${pageLabel}`;
+    btn.title = c.snippet || 'مشاهده متن منبع';
+    btn.addEventListener('click', () => openCitationModal(c));
+    wrap.appendChild(btn);
+  });
+  return wrap;
+}
+
+async function openCitationModal(citation) {
+  if (!citation) return;
+  const title = `${citation.source_title || 'منبع'}${citation.page ? ` — بخش ${faNum(citation.page)}` : ''}`;
+  let bodyHtml = citation.snippet
+    ? `<div class="citation-text">${escapeHtml(citation.snippet)}</div>`
+    : '<p class="muted">متنی برای نمایش ذخیره نشده است.</p>';
+  openModal(`📄 ${title}`, `<div class="loading-line"><span class="spinner"></span> خواندن متن منبع…</div>`, [
+    { label: 'بستن', cls: 'btn-ghost', onClick: closeModal },
+  ], { wide: true });
+  if (citation.source_id) {
+    try {
+      const data = await api(`/api/sources/${citation.source_id}`);
+      const src = data.source || {};
+      const pages = Array.isArray(src.pages) ? src.pages : [];
+      const page = pages.find((p) => Number(p.page) === Number(citation.page));
+      if (page && page.text) {
+        bodyHtml = `<div class="citation-meta muted">منبع: <strong>${escapeHtml(src.title || citation.source_title)}</strong>${citation.page ? ` • بخش ${faNum(citation.page)}` : ''}</div>
+          <div class="citation-text">${escapeHtml(page.text.trim())}</div>`;
+      }
+    } catch (err) { /* fall back to snippet */ }
+  }
+  const modalBody = $('#modal-body');
+  if (modalBody) modalBody.innerHTML = bodyHtml;
+}
+
+function buildMessageEl(role, content, citations = []) {
   const row = document.createElement('div');
   row.className = `msg msg-${role === 'user' ? 'user' : 'assistant'}`;
   const avatar = document.createElement('div');
   avatar.className = 'msg-avatar';
+  const senderName = role === 'user' ? getUserName('تو') : 'LeCat';
   if (role === 'user') {
-    avatar.textContent = 'تو';
+    avatar.textContent = senderName === 'تو' ? 'تو' : Array.from(senderName)[0];
+    avatar.title = senderName;
   } else {
     avatar.innerHTML = '<img src="/assets/logo-128.png" alt="LeCat">';
   }
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-content';
+  const sender = document.createElement('div');
+  sender.className = 'msg-sender';
+  sender.textContent = senderName;
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble';
   if (role === 'user') {
     bubble.textContent = content;
   } else {
-    bubble.innerHTML = renderMarkdown(content);
+    bubble.innerHTML = content ? renderMarkdown(content) : '';
     if (content && content.trim()) {
       bubble.appendChild(createSpeakButton(() => content));
     }
+    const citationEl = createCitationList(citations);
+    if (citationEl) bubble.appendChild(citationEl);
   }
+  wrap.appendChild(sender);
+  wrap.appendChild(bubble);
   row.appendChild(avatar);
-  row.appendChild(bubble);
+  row.appendChild(wrap);
   return row;
 }
 
@@ -3413,7 +3577,7 @@ async function sendMessage(textFromInput) {
   $('#empty-chat').hidden = true;
 
   const userMsg = { role: 'user', content: text };
-  const assistantMsg = { role: 'assistant', content: '' };
+  const assistantMsg = { role: 'assistant', content: '', citations: [] };
   state.messages.push(userMsg, assistantMsg);
   const box = $('#messages');
   box.appendChild(buildMessageEl('user', text));
@@ -3476,6 +3640,8 @@ async function sendMessage(textFromInput) {
             state.currentSessionId = evt.session_id;
             renderSessionSelect();
           }
+        } else if (evt.type === 'citations') {
+          assistantMsg.citations = Array.isArray(evt.citations) ? evt.citations : [];
         } else if (evt.type === 'delta') {
           if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; }
           if (!receivedSound) {
@@ -3503,6 +3669,8 @@ async function sendMessage(textFromInput) {
     assistantMsg.content = streamText.trim();
     bubble.innerHTML = renderMarkdown(assistantMsg.content);
     bubble.appendChild(createSpeakButton(() => assistantMsg.content));
+    const citationEl = createCitationList(assistantMsg.citations || []);
+    if (citationEl) bubble.appendChild(citationEl);
     if (autoReadEnabled()) autoSpeakText(assistantMsg.content, { requireAutoRead: true });
     finished = true;
   } catch (err) {
@@ -3602,6 +3770,7 @@ async function loadSources() {
   refreshQuizSources();
   refreshContentStudioSources();
   refreshStudyGuideSources();
+  refreshNotebookSources();
 }
 
 function updateSourceSelection() {
@@ -3650,10 +3819,6 @@ function renderSources() {
       </div>
       ${warning}
       <div class="source-actions">
-        <button class="btn btn-soft" data-src-action="summary">خلاصه</button>
-        <button class="btn btn-soft" data-src-action="flashcards">فلش‌کارت</button>
-        <button class="btn btn-soft" data-src-action="quiz">آزمون</button>
-        <button class="btn btn-soft" data-src-action="plan">برنامه</button>
         <button class="btn btn-ghost" data-src-action="preview">متن</button>
         ${needsOcr ? '<button class="btn btn-soft" data-src-action="ocr">OCR اسکن</button>' : ''}
         <button class="btn btn-danger-soft" data-src-action="delete">حذف</button>
@@ -3676,6 +3841,10 @@ async function handleSourceAction(action, id) {
     } catch (err) {
       toast(err.message, 'err');
     }
+    return;
+  }
+  if (action === 'note') {
+    createNoteFromSource(src);
     return;
   }
   if (action === 'preview') {
@@ -4015,23 +4184,36 @@ function quizToMarkdown(title, questions, sourceTitle = '') {
   const lines = [`# ${title}`, ''];
   if (sourceTitle) lines.push(`**منبع:** ${sourceTitle}`, '');
   (questions || []).forEach((q, qi) => {
-    lines.push(`## سوال ${qi + 1}`, '');
+    const qtype = String(q.type || 'mcq').toLowerCase();
+    const typeLabel = QUIZ_TYPE_META[qtype] || 'سوال';
+    lines.push(`## سوال ${qi + 1}${qtype !== 'mcq' ? ` (${typeLabel})` : ''}`, '');
     lines.push(String(q.question || ''), '');
     const options = Array.isArray(q.options) ? q.options : [];
-    options.forEach((opt, oi) => {
-      lines.push(`- ${faNum(oi + 1)}) ${opt}`);
-    });
-    const ansIdx = q.answer_index !== undefined && q.answer_index !== null
-      ? Number(q.answer_index) : Number(q.answer);
-    if (Number.isFinite(ansIdx) && options[ansIdx] !== undefined) {
-      lines.push('');
-      lines.push(`**پاسخ درست:** ${faNum(ansIdx + 1)}) ${options[ansIdx]}`);
-    }
-    if (q.selected !== undefined && q.selected !== null && Number.isFinite(Number(q.selected))) {
-      const sel = Number(q.selected);
-      if (sel >= 0 && options[sel] !== undefined) {
+    if (isOpenQuizType(qtype)) {
+      const refAns = q.answer_text || (typeof q.answer === 'string' ? q.answer : '') || '';
+      lines.push(`**پاسخ نمونه:** ${refAns}`);
+      if (q.selected !== undefined && q.selected !== null && String(q.selected).trim()) {
+        lines.push('', `**پاسخ تو:** ${String(q.selected)}`);
+      }
+      if (q.feedback) lines.push('', `**بازخورد:** ${q.feedback}`);
+    } else {
+      options.forEach((opt, oi) => {
+        lines.push(`- ${faNum(oi + 1)}) ${opt}`);
+      });
+      const ansIdx = q.answer_index !== undefined && q.answer_index !== null
+        ? Number(q.answer_index) : Number(q.answer);
+      if (Number.isFinite(ansIdx) && options[ansIdx] !== undefined) {
         lines.push('');
-        lines.push(`**پاسخ انتخاب‌شده:** ${faNum(sel + 1)}) ${options[sel]}`);
+        lines.push(`**پاسخ درست:** ${faNum(ansIdx + 1)}) ${options[ansIdx]}`);
+      } else if (q.answer_text) {
+        lines.push('', `**پاسخ درست:** ${q.answer_text}`);
+      }
+      if (q.selected !== undefined && q.selected !== null && Number.isFinite(Number(q.selected))) {
+        const sel = Number(q.selected);
+        if (sel >= 0 && options[sel] !== undefined) {
+          lines.push('');
+          lines.push(`**پاسخ انتخاب‌شده:** ${faNum(sel + 1)}) ${options[sel]}`);
+        }
       }
     }
     if (q.explanation) {
@@ -4052,12 +4234,15 @@ function exportCurrentQuiz() {
   const sourceTitle = state.quiz.source_title || title;
   const questions = (state.quizAnswers && state.quizAnswers.length)
     ? state.quizAnswers.map((a) => ({
+      type: a.type || 'mcq',
       question: a.question,
       options: a.options || [],
       selected: a.selected,
       answer: a.answer,
-      answer_index: a.answer,
+      answer_index: a.answer_index !== undefined ? a.answer_index : a.answer,
+      answer_text: a.answer_text || '',
       explanation: a.explanation || '',
+      feedback: a.feedback || '',
     }))
     : (state.quiz.questions || []);
   openExportFormatModal(title, () => quizToMarkdown(title, questions, sourceTitle), 'quiz', sourceTitle);
@@ -4107,6 +4292,14 @@ function refreshStudyGuideSources() {
   fillSourceSelect($('#pres-source'));
   syncPresentationSourcePlaceholder();
   fillSourceSelect($('#exam-source'));
+  refreshPodcastSources();
+}
+
+function refreshPodcastSources() {
+  const sel = $('#podcast-source');
+  if (!sel) return;
+  fillSourceSelect(sel);
+  if (sel.value) loadPodcastForSource();
 }
 
 function setPresentationMode(mode) {
@@ -4207,6 +4400,10 @@ function renderStudioResult(prefix, result) {
       result.sourceTitle || ''
     );
   }
+  const noteBtn = $(`#${prefix}-note-btn`);
+  if (noteBtn) {
+    noteBtn.onclick = () => saveResultAsNote(prefix);
+  }
 }
 
 /* ---------- Studio history (summary / translation / study guide / presentation) ---------- */
@@ -4230,6 +4427,11 @@ const STUDIO_HISTORY_UI = {
     list: '#pres-history-list', count: '#pres-history-count',
     toggle: '#pres-history-toggle', section: '#pres-history-section',
     heading: 'تاریخچه پاورپوینت‌ها', empty: 'هنوز پاورپوینتی نساخته‌ای. با انتخاب منبع و زدن «ساخت پاورپوینت در LeCat» اولین پاورپوینت ساخته می‌شود.',
+  },
+  podcast: {
+    list: '#podcast-history-list', count: '#podcast-history-count',
+    toggle: '#podcast-history-toggle', section: '#podcast-history-section',
+    heading: 'تاریخچه پادکست‌ها', empty: 'هنوز پادکستی نساخته‌ای. با انتخاب منبع و زدن «ساخت پادکست» اولین پادکست ساخته می‌شود.',
   },
 };
 
@@ -4265,6 +4467,10 @@ function renderStudioHistory(kind) {
     const meta = [];
     if (item.language) meta.push(`زبان: ${item.language}`);
     if (item.slide_count) meta.push(`${faNum(item.slide_count)} اسلاید`);
+    if (item.line_count) meta.push(`${faNum(item.line_count)} خط`);
+    if (Array.isArray(item.speaker_names) && item.speaker_names.length) {
+      meta.push(`گوینده‌ها: ${item.speaker_names.join(' و ')}`);
+    }
     const isGammaItem = !!(item.gamma || item.engine === 'gamma');
     const gammaTag = isGammaItem ? ' <span class="gamma-history-tag">ساخته شده با گاما</span>' : '';
     return `<div class="history-row clickable" data-studio-open="${item.id}" data-studio-kind="${kind}">
@@ -4317,6 +4523,29 @@ async function openStudioHistoryItem(kind, id) {
       renderPresentation();
       const box = $('#pres-result');
       if (box) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      return;
+    }
+    if (kind === 'podcast') {
+      stopPodcast(false);
+      const pod = detail.podcast || {};
+      const podSourceId = pod.source_id ? Number(pod.source_id) : null;
+      const sel = $('#podcast-source');
+      if (sel && podSourceId && Array.from(sel.options).some((o) => Number(o.value) === podSourceId)) {
+        sel.value = String(podSourceId);
+      }
+      state.podcast = {
+        title: pod.title || detail.title || 'پادکست درسی',
+        source_title: pod.source_title || detail.source_title || '',
+        source_id: podSourceId,
+        lines: Array.isArray(pod.lines) ? pod.lines : [],
+        speakers: pod.speakers && typeof pod.speakers === 'object' ? pod.speakers : null,
+        history_id: detail.id || null,
+      };
+      state.podcastIndex = 0;
+      state.podcastPlaying = false;
+      state.podcastSavedPath = '';
+      savePodcastState();
+      openPodcastStage();
       return;
     }
     const result = studioHistoryDetailToResult(detail);
@@ -4858,11 +5087,15 @@ function fillUnanswered() {
   const total = state.quiz.questions.length;
   while (state.quizAnswers.length < total) {
     const q = state.quiz.questions[state.quizAnswers.length];
+    const qtype = quizQuestionType(q);
     state.quizAnswers.push({
+      type: qtype,
       question: q.question,
       selected: null,
       correct: false,
-      answer: q.answer_index,
+      answer: isOpenQuizType(qtype) ? -1 : q.answer_index,
+      answer_index: isOpenQuizType(qtype) ? -1 : q.answer_index,
+      answer_text: q.answer || (Array.isArray(q.options) && q.options[q.answer_index] !== undefined ? q.options[q.answer_index] : ''),
       explanation: q.explanation || '',
       options: q.options || [],
     });
@@ -4881,6 +5114,8 @@ function resetQuizState() {
   stopQuizTimer();
   state.quizIndex = 0;
   state.quizSelected = null;
+  state.quizOpenAnswer = '';
+  state.quizGrading = false;
   state.quizSubmitted = false;
   state.quizAnswers = [];
   state.quizTimed = false;
@@ -4966,13 +5201,28 @@ async function retakeQuiz(id) {
     const data = await api(`/api/quiz/results/${id}`);
     const r = data.result || {};
     const details = Array.isArray(r.details) ? r.details : [];
-    const questions = details.map((q) => ({
-      question: String(q.question || ''),
-      options: Array.isArray(q.options) ? q.options : [],
-      answer_index: Number(q.answer),
-      explanation: q.explanation || '',
-    })).filter((q) => q.question && q.options.length >= 2
-      && Number.isInteger(q.answer_index) && q.answer_index >= 0 && q.answer_index < q.options.length);
+    const questions = details.map((q) => {
+      const question = String(q.question || '').trim();
+      const qtype = String(q.type || 'mcq').toLowerCase();
+      const explanation = q.explanation || '';
+      if (!question) return null;
+      if (isOpenQuizType(qtype)) {
+        const answerText = String(q.answer_text || (typeof q.answer === 'string' ? q.answer : '') || '').trim();
+        if (!answerText) return null;
+        return { type: qtype, question, options: [], answer_index: -1, answer: answerText, explanation };
+      }
+      const options = Array.isArray(q.options) ? q.options.map(String) : (qtype === 'true_false' ? ['درست', 'غلط'] : []);
+      const ans = Number(q.answer_index !== undefined && q.answer_index !== null ? q.answer_index : q.answer);
+      if (options.length < 2 || !Number.isInteger(ans) || ans < 0 || ans >= options.length) return null;
+      return {
+        type: qtype === 'true_false' ? 'true_false' : 'mcq',
+        question,
+        options,
+        answer_index: ans,
+        answer: options[ans],
+        explanation,
+      };
+    }).filter(Boolean);
     if (!questions.length) {
       toast('جزئیات سوال‌های این آزمون ذخیره نشده است؛ امکان برگزاری مجدد آن وجود ندارد.', 'err');
       return;
@@ -5012,12 +5262,15 @@ async function openQuizResultModal(id) {
         const r = loadedResult;
         const sourceTitle = r.source_title || r.title || 'آزمون';
         const questions = (r.details || []).map((q) => ({
+          type: q.type || 'mcq',
           question: q.question,
           options: q.options || [],
           selected: q.selected,
           answer: q.answer,
-          answer_index: q.answer,
+          answer_index: q.answer_index !== undefined ? q.answer_index : q.answer,
+          answer_text: q.answer_text || '',
           explanation: q.explanation || '',
+          feedback: q.feedback || '',
         }));
         openExportFormatModal(r.title || 'آزمون', () => quizToMarkdown(r.title || 'آزمون', questions, sourceTitle), 'quiz', sourceTitle);
       },
@@ -5040,10 +5293,26 @@ async function openQuizResultModal(id) {
       body = `${head}<p class="muted" style="margin:0;line-height:1.9">جزئیات سوال‌های این آزمون ذخیره نشده است (آزمون‌های جدیدتر با جزئیات کامل ذخیره می‌شوند).</p>`;
     } else {
       body = head + details.map((q, qi) => {
+        const qtype = String(q.type || 'mcq').toLowerCase();
         const options = Array.isArray(q.options) ? q.options : [];
+        const exp = q.explanation
+          ? `<div class="quiz-review-exp"><strong>توضیح:</strong> ${escapeHtml(q.explanation)}</div>`
+          : '';
+        if (isOpenQuizType(qtype)) {
+          const userAns = q.selected !== null && q.selected !== undefined && String(q.selected).trim() ? String(q.selected) : '—';
+          const refAns = q.answer_text || (typeof q.answer === 'string' ? q.answer : '') || '—';
+          const feedback = q.feedback ? `<div class="quiz-review-feedback"><strong>بازخورد:</strong> ${escapeHtml(q.feedback)}</div>` : '';
+          const score = q.score !== null && q.score !== undefined ? `<span class="quiz-score-pill ${Number(q.score) >= 80 ? '' : (Number(q.score) < 50 ? 'low' : 'mid')}">${faNum(Number(q.score))} از ۱۰۰</span>` : '';
+          return `<div class="quiz-review-item">
+            <div class="quiz-review-q">${faNum(qi + 1)}. <span class="quiz-type-tag type-${escapeHtml(qtype)}">${escapeHtml(QUIZ_TYPE_META[qtype] || '')}</span> ${escapeHtml(q.question || '')} ${score}</div>
+            <div class="quiz-review-open"><strong>پاسخ تو:</strong> ${escapeHtml(userAns)}</div>
+            <div class="quiz-review-open correct"><strong>پاسخ نمونه:</strong> ${escapeHtml(refAns)}</div>
+            ${feedback}${exp}
+          </div>`;
+        }
         const answer = Number(q.answer);
         const selected = Number(q.selected);
-        const opts = options.map((opt, oi) => {
+        const opts = (qtype === 'true_false' && options.length < 2 ? ['درست', 'غلط'] : options).map((opt, oi) => {
           const isCorrect = oi === answer;
           const isWrong = oi === selected && oi !== answer;
           const marks = [];
@@ -5054,11 +5323,8 @@ async function openQuizResultModal(id) {
             <span>${escapeHtml(opt)}${marks.length ? ` <small>(${marks.join(' • ')})</small>` : ''}</span>
           </div>`;
         }).join('');
-        const exp = q.explanation
-          ? `<div class="quiz-review-exp"><strong>توضیح:</strong> ${escapeHtml(q.explanation)}</div>`
-          : '';
         return `<div class="quiz-review-item">
-          <div class="quiz-review-q">${faNum(qi + 1)}. ${escapeHtml(q.question || '')}</div>
+          <div class="quiz-review-q">${faNum(qi + 1)}. ${qtype === 'true_false' ? `<span class="quiz-type-tag type-true_false">درست / غلط</span> ` : ''}${escapeHtml(q.question || '')}</div>
           ${opts}${exp}
         </div>`;
       }).join('');
@@ -5068,8 +5334,13 @@ async function openQuizResultModal(id) {
       modalBody.innerHTML = `<div id="quiz-review-speak" class="modal-speak-slot"></div>${body}`;
       if (details.length) {
         const speech = details.map((q, qi) => {
+          const qtype = String(q.type || 'mcq').toLowerCase();
+          if (isOpenQuizType(qtype)) {
+            const refAns = q.answer_text || (typeof q.answer === 'string' ? q.answer : '') || '';
+            return `سوال شماره ${faNum(qi + 1)}: ${q.question || ''}. پاسخ نمونه: ${refAns}. ${q.explanation || ''}`;
+          }
           const options = q.options || [];
-          const answer = options[Number(q.answer)] || '';
+          const answer = options[Number(q.answer)] || q.answer_text || '';
           return `سوال شماره ${faNum(qi + 1)}: ${q.question || ''}. پاسخ درست: ${answer}. ${q.explanation || ''}`;
         }).join('\n');
         const slot = $('#quiz-review-speak');
@@ -5097,10 +5368,11 @@ function renderWrongQuestions() {
   state.wrongQuestions.forEach((item) => {
     const row = document.createElement('div');
     row.className = 'wrong-item';
-    const correctText = (item.options || [])[item.answer_index] || '—';
+    const correctText = (item.options || [])[item.answer_index] || item.answer_text || '—';
+    const typeLabel = item.qtype && item.qtype !== 'mcq' ? (QUIZ_TYPE_META[item.qtype] || '') : '';
     row.innerHTML = `
       <div class="wrong-item-main">
-        <div class="wrong-q">${escapeHtml(item.question)}</div>
+        <div class="wrong-q">${typeLabel ? `<span class="quiz-type-tag type-${escapeHtml(item.qtype)}">${escapeHtml(typeLabel)}</span> ` : ''}${escapeHtml(item.question)}</div>
         <div class="wrong-answer">پاسخ درست: ${escapeHtml(correctText)}</div>
         ${item.explanation ? `<div class="wrong-exp">${escapeHtml(item.explanation)}</div>` : ''}
       </div>
@@ -5118,13 +5390,23 @@ function practiceWrongQuestions() {
     return;
   }
   const questions = state.wrongQuestions
-    .filter((q) => Array.isArray(q.options) && q.options.length >= 2)
-    .map((q) => ({
-      question: q.question,
-      options: q.options,
-      answer_index: q.answer_index,
-      explanation: q.explanation || '',
-    }))
+    .map((q) => {
+      const qtype = q.qtype || 'mcq';
+      if (isOpenQuizType(qtype)) {
+        if (!q.answer_text) return null;
+        return { type: qtype, question: q.question, options: [], answer_index: -1, answer: q.answer_text, explanation: q.explanation || '' };
+      }
+      if (!Array.isArray(q.options) || q.options.length < 2) return null;
+      return {
+        type: qtype,
+        question: q.question,
+        options: q.options,
+        answer_index: q.answer_index,
+        answer: (q.options[q.answer_index] !== undefined ? q.options[q.answer_index] : (q.answer_text || '')),
+        explanation: q.explanation || '',
+      };
+    })
+    .filter(Boolean)
     .sort(() => Math.random() - 0.5);
   if (!questions.length) {
     toast('سوال قابل تمرینی در بانک نیست.', 'err');
@@ -5153,52 +5435,167 @@ function renderQuizQuestion() {
   if (!q) { showQuizResult(); return; }
   resetSpeakButtons();
   state.quizSelected = null;
+  state.quizOpenAnswer = '';
+  state.quizGrading = false;
   state.quizSubmitted = false;
+  const qtype = quizQuestionType(q);
+  const openType = isOpenQuizType(qtype);
   const totalQuestions = state.quiz.questions.length;
   $('#quiz-title').textContent = state.quiz.title || 'آزمون LeCat';
-  $('#quiz-progress').textContent = `سوال ${faNum(state.quizIndex + 1)} از ${faNum(totalQuestions)}`;
-  $('#quiz-question').textContent = q.question;
+  $('#quiz-progress').textContent = `سوال ${faNum(state.quizIndex + 1)} از ${faNum(totalQuestions)} • ${QUIZ_TYPE_META[qtype] || 'سوال'}`;
+  $('#quiz-question').innerHTML = `<span class="quiz-type-tag type-${qtype}">${escapeHtml(QUIZ_TYPE_META[qtype] || 'سوال')}</span> ${escapeHtml(q.question)}`;
   const box = $('#quiz-options');
   box.innerHTML = '';
-  q.options.forEach((opt, idx) => {
-    const btn = document.createElement('button');
-    btn.className = 'quiz-option';
-    btn.innerHTML = `<span class="opt-index">${faNum(idx + 1)}</span><span>${escapeHtml(opt)}</span>`;
-    btn.addEventListener('click', () => {
-      if (state.quizSubmitted) return;
-      state.quizSelected = idx;
-      $$('.quiz-option', box).forEach((b, i) => b.classList.toggle('selected', i === idx));
-      $('#quiz-submit-btn').disabled = false;
+  if (openType) {
+    const rows = qtype === 'essay' ? 5 : (qtype === 'fill_blank' ? 2 : 3);
+    box.innerHTML = `<div class="quiz-open-wrap">
+      <textarea id="quiz-open-input" class="input" rows="${rows}" placeholder="${qtype === 'fill_blank' ? 'کلمه یا عبارت جاافتاده را بنویس…' : 'پاسخت را اینجا بنویس…'}"></textarea>
+      <small class="muted">${qtype === 'fill_blank' ? 'پاسخ کوتاه و دقیق بنویس.' : 'پاسخ‌های باز با هوش مصنوعی تصحیح و بازخورد داده می‌شوند.'}</small>
+    </div>`;
+    const input = $('#quiz-open-input');
+    if (input) {
+      input.addEventListener('input', () => {
+        if (state.quizSubmitted) return;
+        state.quizOpenAnswer = input.value;
+        $('#quiz-submit-btn').disabled = !input.value.trim();
+      });
+      setTimeout(() => { try { input.focus(); } catch (e) { /* ignore */ } }, 60);
+    }
+  } else {
+    (q.options || []).forEach((opt, idx) => {
+      const btn = document.createElement('button');
+      btn.className = 'quiz-option';
+      btn.innerHTML = `<span class="opt-index">${qtype === 'true_false' ? (idx === 0 ? '✓' : '✕') : faNum(idx + 1)}</span><span>${escapeHtml(opt)}</span>`;
+      btn.addEventListener('click', () => {
+        if (state.quizSubmitted) return;
+        state.quizSelected = idx;
+        $$('.quiz-option', box).forEach((b, i) => b.classList.toggle('selected', i === idx));
+        $('#quiz-submit-btn').disabled = false;
+      });
+      box.appendChild(btn);
     });
-    box.appendChild(btn);
-  });
+  }
   const exp = $('#quiz-explanation');
   exp.hidden = true;
+  exp.className = 'quiz-explanation';
   exp.innerHTML = '';
   const speakSlot = $('#quiz-speak-slot');
   if (speakSlot) {
     speakSlot.innerHTML = '';
-    const optionsText = (q.options || []).map((opt, i) =>
+    const optionsText = openType ? '' : (q.options || []).map((opt, i) =>
       `گزینه ${faNum(i + 1)}، ${opt}`
     ).join('. ');
     const questionBody = String(q.question || '').trim().replace(/[.!؟?…]+$/, '');
-    const questionSpeech = `سوال شماره ${faNum(state.quizIndex + 1)} از ${faNum(totalQuestions)}. ${questionBody}. ${optionsText}.`;
+    const questionSpeech = `سوال شماره ${faNum(state.quizIndex + 1)} از ${faNum(totalQuestions)}. ${questionBody}.${optionsText ? ` ${optionsText}.` : ''}`;
     speakSlot.appendChild(createSpeakButton(() => questionSpeech, '🔊 خواندن سوال'));
     if (autoReadEnabled() || autoReadQuizQaEnabled()) autoSpeakText(questionSpeech);
   }
   $('#quiz-submit-btn').hidden = false;
   $('#quiz-submit-btn').disabled = true;
+  $('#quiz-submit-btn').textContent = openType ? 'ارسال پاسخ برای تصحیح' : 'ثبت پاسخ';
   $('#quiz-next-btn').hidden = true;
 }
 
-function submitQuizAnswer() {
-  if (!state.quiz || state.quizSubmitted || state.quizSelected === null) return;
+function showQuizExplanation(q, qtype, correct, correctText, userText, feedback, score) {
+  const exp = $('#quiz-explanation');
+  exp.className = `quiz-explanation ${correct ? 'correct' : 'wrong'}`;
+  let html = `<strong>${correct ? '✓ پاسخ درست بود!' : '✕ پاسخ درست نبود'}</strong>`;
+  if (isOpenQuizType(qtype)) {
+    html += `<div>پاسخ نمونه: ${escapeHtml(correctText || '')}</div>`;
+    if (userText) html += `<div class="quiz-user-answer">پاسخ تو: ${escapeHtml(userText)}</div>`;
+    if (feedback) html += `<div class="quiz-feedback">${escapeHtml(feedback)}</div>`;
+    if (score !== null && score !== undefined) html += `<div class="muted">امتیاز: ${faNum(score)} از ۱۰۰</div>`;
+  } else {
+    html += `<div>پاسخ درست: ${escapeHtml(correctText || '')}</div>`;
+  }
+  if (q.explanation) html += `<div style="margin-top:4px">${escapeHtml(q.explanation)}</div>`;
+  exp.innerHTML = html;
+  const speechParts = [`پاسخ درست: ${correctText || ''}`];
+  if (feedback) speechParts.push(feedback);
+  if (q.explanation) speechParts.push(q.explanation);
+  const explanationSpeech = speechParts.filter(Boolean).join('. ');
+  exp.appendChild(createSpeakButton(() => explanationSpeech, '🔊 خواندن پاسخ'));
+  exp.hidden = false;
+  if (autoReadEnabled() || autoReadQuizQaEnabled()) autoSpeakText(explanationSpeech);
+}
+
+async function submitQuizAnswer() {
+  if (!state.quiz || state.quizSubmitted || state.quizGrading) return;
   const q = state.quiz.questions[state.quizIndex];
+  const qtype = quizQuestionType(q);
+  const openType = isOpenQuizType(qtype);
+  if (openType) {
+    const userAnswer = String(state.quizOpenAnswer || '').trim();
+    if (!userAnswer) return;
+    state.quizGrading = true;
+    const submitBtn = $('#quiz-submit-btn');
+    const originalLabel = submitBtn.textContent;
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = '<span class="spinner"></span> در حال تصحیح پاسخ…';
+    let result;
+    try {
+      result = await api('/api/quiz/grade', {
+        method: 'POST',
+        body: {
+          question: q.question,
+          type: qtype,
+          reference_answer: q.answer || '',
+          user_answer: userAnswer,
+          explanation: q.explanation || '',
+        },
+      });
+    } catch (err) {
+      state.quizGrading = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalLabel;
+      toast(err.message || 'تصحیح پاسخ ناموفق بود.', 'err');
+      return;
+    }
+    state.quizGrading = false;
+    const correct = !!result.correct;
+    const feedback = result.feedback || '';
+    const score = result.score !== undefined && result.score !== null ? Number(result.score) : null;
+    const userEl = $('#quiz-open-input');
+    if (userEl) { userEl.readOnly = true; userEl.classList.add('locked'); }
+    playSound(correct ? 'correct' : 'wrong');
+    state.quizSubmitted = true;
+    state.quizAnswers.push({
+      type: qtype,
+      question: q.question,
+      selected: userAnswer,
+      correct,
+      answer: -1,
+      answer_index: -1,
+      answer_text: q.answer || '',
+      explanation: q.explanation || '',
+      options: [],
+      feedback,
+      score,
+    });
+    showQuizExplanation(q, qtype, correct, q.answer || '', userAnswer, feedback, score);
+    submitBtn.hidden = true;
+    const next = $('#quiz-next-btn');
+    next.hidden = false;
+    next.textContent = state.quizIndex + 1 >= state.quiz.questions.length ? 'پایان و مشاهده نتیجه' : 'سوال بعدی';
+    return;
+  }
+  if (state.quizSelected === null) return;
   const selected = state.quizSelected;
   const correct = selected === q.answer_index;
+  const correctText = (q.options && q.options[q.answer_index] !== undefined) ? q.options[q.answer_index] : (q.answer || '');
   playSound(correct ? 'correct' : 'wrong');
   state.quizSubmitted = true;
-  state.quizAnswers.push({ question: q.question, selected, correct, answer: q.answer_index, explanation: q.explanation || '', options: q.options || [] });
+  state.quizAnswers.push({
+    type: qtype,
+    question: q.question,
+    selected,
+    correct,
+    answer: q.answer_index,
+    answer_index: q.answer_index,
+    answer_text: correctText,
+    explanation: q.explanation || '',
+    options: q.options || [],
+  });
   const opts = $$('.quiz-option', $('#quiz-options'));
   opts.forEach((btn, idx) => {
     btn.disabled = true;
@@ -5206,18 +5603,7 @@ function submitQuizAnswer() {
     if (idx === q.answer_index) btn.classList.add('correct');
     if (idx === selected && !correct) btn.classList.add('wrong');
   });
-  const exp = $('#quiz-explanation');
-  const correctText = q.options[q.answer_index];
-  exp.innerHTML = `<strong>${correct ? '✓ پاسخ درست بود!' : '✕ پاسخ درست نبود'}</strong>
-    <div>پاسخ درست: ${escapeHtml(correctText)}</div>
-    ${q.explanation ? `<div style="margin-top:4px">${escapeHtml(q.explanation)}</div>` : ''}`;
-  const explanationSpeech = `پاسخ درست: ${correctText}. ${q.explanation || ''}`;
-  exp.appendChild(createSpeakButton(
-    () => explanationSpeech,
-    '🔊 خواندن پاسخ'
-  ));
-  exp.hidden = false;
-  if (autoReadEnabled() || autoReadQuizQaEnabled()) autoSpeakText(explanationSpeech);
+  showQuizExplanation(q, qtype, correct, correctText, correct ? '' : (q.options[selected] || ''), '', null);
   $('#quiz-submit-btn').hidden = true;
   const next = $('#quiz-next-btn');
   next.hidden = false;
@@ -5248,18 +5634,38 @@ function recordQuizResult() {
     total,
     correct: correctAnswers.length,
     details: state.quizAnswers.map((a) => ({
+      type: a.type || 'mcq',
       question: a.question,
       options: a.options || [],
       selected: a.selected,
       answer: a.answer,
+      answer_index: a.answer_index !== undefined ? a.answer_index : a.answer,
+      answer_text: a.answer_text || '',
       explanation: a.explanation || '',
+      feedback: a.feedback || '',
+      score: a.score !== undefined ? a.score : null,
     })),
-    wrong_questions: wrongAnswers.map((a) => ({
-      question: a.question,
-      options: a.options || [],
-      answer_index: a.answer,
-      explanation: a.explanation || '',
-    })),
+    wrong_questions: wrongAnswers.map((a) => {
+      const qtype = a.type || 'mcq';
+      if (isOpenQuizType(qtype)) {
+        return {
+          type: qtype,
+          question: a.question,
+          options: [],
+          answer_index: -1,
+          answer_text: a.answer_text || '',
+          explanation: a.explanation || '',
+        };
+      }
+      return {
+        type: qtype,
+        question: a.question,
+        options: a.options || [],
+        answer_index: a.answer,
+        answer_text: a.answer_text || '',
+        explanation: a.explanation || '',
+      };
+    }),
     correct_questions: correctAnswers.map((a) => a.question),
   };
   api('/api/quiz/results', { method: 'POST', body: payload })
@@ -5341,6 +5747,7 @@ async function generateQuiz() {
         action: 'quiz',
         source_ids: ids,
         count,
+        quiz_mode: ($('#quiz-mode') && $('#quiz-mode').value) || 'mcq',
         instruction: $('#quiz-instruction').value.trim(),
       },
     });
@@ -5364,11 +5771,13 @@ async function generateQuiz() {
 
 /* ===================== Study guide & PowerPoint ===================== */
 function setStudyGuideTab(tab) {
-  const current = tab === 'presentation' ? 'presentation' : 'guide';
+  const current = tab === 'presentation' ? 'presentation' : (tab === 'podcast' ? 'podcast' : 'guide');
   const changed = state.sgTab !== current;
   state.sgTab = current;
   if (changed) {
     resetSpeakButtons();
+    if (typeof stopPodcast === 'function') stopPodcast();
+    if (typeof setPodcastStageOpen === 'function') setPodcastStageOpen(false);
     if (state.sgResult) {
       state.sgResult = null;
       renderStudioResult('sg', null);
@@ -5380,19 +5789,27 @@ function setStudyGuideTab(tab) {
     }
     state.studioHistoryCollapsed.study_guide = true;
     state.studioHistoryCollapsed.presentation = true;
+    state.studioHistoryCollapsed.podcast = true;
     updateStudioHistoryCollapse('study_guide');
     updateStudioHistoryCollapse('presentation');
+    updateStudioHistoryCollapse('podcast');
   }
   $$('#study-guide-tabs .view-tab').forEach((btn) => btn.classList.toggle('active', btn.dataset.sgTab === current));
   const guidePanel = $('#study-guide-panel');
   const presPanel = $('#presentation-panel');
+  const podcastPanel = $('#podcast-panel');
   if (guidePanel) guidePanel.hidden = current !== 'guide';
   if (presPanel) presPanel.hidden = current !== 'presentation';
+  if (podcastPanel) podcastPanel.hidden = current !== 'podcast';
   if (current === 'presentation') {
     refreshStudyGuideSources();
     setPresentationMode(state.presMode || 'local');
     loadGammaStatus(true);
     loadStudioHistory('presentation');
+  } else if (current === 'podcast') {
+    refreshPodcastSources();
+    loadPodcastForSource();
+    loadStudioHistory('podcast');
   } else {
     loadStudioHistory('study_guide');
   }
@@ -5792,6 +6209,631 @@ async function downloadGammaFromDeck() {
   }
 }
 
+/* ===================== Notebook ===================== */
+function refreshNotebookSources() {
+  const sel = $('#note-source-select');
+  if (!sel) return;
+  const prev = sel.value;
+  fillSourceSelect(sel, 'بدون منبع');
+  if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
+}
+
+function renderNotesList() {
+  const list = $('#notes-list');
+  const countEl = $('#notes-count');
+  if (!list) return;
+  const q = String(state.notesQuery || '').trim().toLowerCase();
+  const all = Array.isArray(state.notes) ? state.notes : [];
+  const notes = q
+    ? all.filter((n) => [n.title, n.content, n.tags, n.source_title].some((v) => String(v || '').toLowerCase().includes(q)))
+    : all;
+  if (countEl) countEl.textContent = all.length ? `${faNum(all.length)} یادداشت` : '';
+  if (!notes.length) {
+    list.innerHTML = `<p class="muted" style="margin:0;line-height:1.9">${all.length ? 'یادداشتی با این عبارت پیدا نشد.' : 'هنوز یادداشتی نداری. روی «یادداشت جدید» بزن و اولین یادداشتت را بنویس.'}</p>`;
+    return;
+  }
+  list.innerHTML = notes.map((n) => {
+    const tags = String(n.tags || '').split(/[,،]/).map((t) => t.trim()).filter(Boolean);
+    const dateTxt = formatJalaliDate(new Date(n.updated_at || n.created_at));
+    const active = Number(state.currentNoteId) === Number(n.id);
+    const excerpt = String(n.content || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    return `<button type="button" class="note-row${active ? ' active' : ''}" data-note-open="${n.id}">
+      <span class="note-row-title">${escapeHtml(n.title || 'یادداشت')}</span>
+      ${excerpt ? `<span class="note-row-excerpt muted">${escapeHtml(excerpt)}</span>` : ''}
+      <span class="note-row-meta muted">${n.source_title ? `${escapeHtml(n.source_title)} • ` : ''}${dateTxt ? escapeHtml(dateTxt) : ''}</span>
+      ${tags.length ? `<span class="note-tags">${tags.map((t) => `<span class="note-tag">${escapeHtml(t)}</span>`).join('')}</span>` : ''}
+    </button>`;
+  }).join('');
+}
+
+function openNoteInEditor(note) {
+  const idEl = $('#note-id-input');
+  const heading = $('#note-editor-heading');
+  const delBtn = $('#delete-note-btn');
+  if (!note) {
+    state.currentNoteId = null;
+    if (idEl) idEl.value = '';
+    if (heading) heading.textContent = 'یادداشت جدید';
+    if ($('#note-title-input')) $('#note-title-input').value = '';
+    if ($('#note-content-input')) $('#note-content-input').value = '';
+    if ($('#note-tags-input')) $('#note-tags-input').value = '';
+    const srcSel = $('#note-source-select');
+    if (srcSel) srcSel.value = '';
+    if (delBtn) delBtn.hidden = true;
+  } else {
+    state.currentNoteId = note.id;
+    if (idEl) idEl.value = String(note.id || '');
+    if (heading) heading.textContent = `ویرایش: ${note.title || 'یادداشت'}`;
+    if ($('#note-title-input')) $('#note-title-input').value = note.title || '';
+    if ($('#note-content-input')) $('#note-content-input').value = note.content || '';
+    if ($('#note-tags-input')) $('#note-tags-input').value = note.tags || '';
+    const srcSel = $('#note-source-select');
+    if (srcSel) srcSel.value = note.source_id ? String(note.source_id) : '';
+    if (delBtn) delBtn.hidden = false;
+  }
+  renderNotesList();
+}
+
+function newNoteInEditor() {
+  openNoteInEditor(null);
+  const titleInput = $('#note-title-input');
+  if (titleInput) setTimeout(() => { try { titleInput.focus(); } catch (e) { /* ignore */ } }, 60);
+}
+
+async function loadNotes() {
+  try {
+    const data = await api('/api/notes');
+    state.notes = data.notes || [];
+  } catch (err) {
+    state.notes = [];
+  }
+  if (state.currentNoteId && !state.notes.some((n) => Number(n.id) === Number(state.currentNoteId))) {
+    state.currentNoteId = null;
+  }
+  renderNotesList();
+  if (!state.currentNoteId && state.notes.length) {
+    openNoteInEditor(state.notes[0]);
+  } else if (!state.notes.length) {
+    openNoteInEditor(null);
+  } else {
+    const current = state.notes.find((n) => Number(n.id) === Number(state.currentNoteId));
+    if (current && !$('#note-id-input').value) openNoteInEditor(current);
+  }
+}
+
+async function saveNote() {
+  const id = Number(($('#note-id-input') && $('#note-id-input').value) || 0);
+  const titleInput = $('#note-title-input');
+  const contentInput = $('#note-content-input');
+  const tagsInput = $('#note-tags-input');
+  const srcSel = $('#note-source-select');
+  const content = (contentInput && contentInput.value) || '';
+  let title = (titleInput && titleInput.value || '').trim();
+  if (!title) title = content.trim().split('\n')[0].slice(0, 60) || 'یادداشت';
+  const sourceId = srcSel && srcSel.value ? Number(srcSel.value) : null;
+  const sourceTitle = sourceId && srcSel && srcSel.options[srcSel.selectedIndex] ? srcSel.options[srcSel.selectedIndex].textContent : '';
+  const btn = $('#save-note-btn');
+  const original = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'ذخیره…'; }
+  try {
+    const data = await api('/api/notes', {
+      method: 'POST',
+      body: {
+        id: id || null,
+        title,
+        content,
+        tags: (tagsInput && tagsInput.value) || '',
+        source_id: sourceId,
+        source_title: sourceId ? sourceTitle : '',
+      },
+    });
+    state.notes = data.notes || [];
+    const saved = data.note;
+    if (saved) {
+      state.currentNoteId = saved.id;
+      if ($('#note-id-input')) $('#note-id-input').value = String(saved.id);
+      if ($('#note-editor-heading')) $('#note-editor-heading').textContent = `ویرایش: ${saved.title || 'یادداشت'}`;
+      const delBtn = $('#delete-note-btn');
+      if (delBtn) delBtn.hidden = false;
+    }
+    renderNotesList();
+    toast('یادداشت ذخیره شد.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = original; }
+  }
+}
+
+async function deleteCurrentNote() {
+  const id = Number(($('#note-id-input') && $('#note-id-input').value) || 0);
+  if (!id) return;
+  const ok = await confirmDialog('حذف یادداشت', 'این یادداشت برای همیشه حذف شود؟', 'حذف کن');
+  if (!ok) return;
+  try {
+    await api(`/api/notes/${id}`, { method: 'DELETE' });
+    toast('یادداشت حذف شد.', 'ok');
+    state.currentNoteId = null;
+    await loadNotes();
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+async function createNoteFromSource(source) {
+  if (!source) return;
+  try {
+    const data = await api('/api/notes', {
+      method: 'POST',
+      body: {
+        title: `یادداشت ${source.title || 'منبع'}`,
+        content: '',
+        tags: 'منبع',
+        source_id: source.id,
+        source_title: source.title || '',
+      },
+    });
+    state.notes = data.notes || state.notes;
+    const saved = data.note;
+    state.currentNoteId = saved ? saved.id : null;
+    switchView('notebook');
+    await loadNotes();
+    if (saved) openNoteInEditor(saved);
+    toast('یادداشت جدید برای این منبع ساخته شد.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+async function saveResultAsNote(prefix) {
+  const result = prefix === 'st' ? state.stResult : state.sgResult;
+  if (!result) return;
+  const tags = prefix === 'st' ? (state.stTab === 'translate' ? 'ترجمه' : 'خلاصه') : 'کمک آموزشی';
+  try {
+    const data = await api('/api/notes', {
+      method: 'POST',
+      body: {
+        title: result.title || 'یادداشت',
+        content: result.markdown || '',
+        tags,
+        source_id: null,
+        source_title: result.sourceTitle || '',
+      },
+    });
+    state.notes = data.notes || state.notes;
+    toast('متن در دفترچه یادداشت ذخیره شد.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+/* ===================== Study podcast (two-voice audio) ===================== */
+const PODCAST_SPEAKERS = {
+  A: { name: 'آوا', voice: 'fa-IR-DilaraNeural', cls: 'speaker-a' },
+  B: { name: 'کاوه', voice: 'fa-IR-FaridNeural', cls: 'speaker-b' },
+};
+
+function podcastSpeakers() {
+  const saved = state.podcast && state.podcast.speakers && typeof state.podcast.speakers === 'object'
+    ? state.podcast.speakers : {};
+  const norm = (key, base) => {
+    const src = saved[key] && typeof saved[key] === 'object' ? saved[key] : {};
+    const name = String(src.name || base.name).trim() || base.name;
+    const voice = String(src.voice || base.voice).trim() || base.voice;
+    return { name, voice, cls: key === 'A' ? 'speaker-a' : 'speaker-b' };
+  };
+  return { A: norm('A', PODCAST_SPEAKERS.A), B: norm('B', PODCAST_SPEAKERS.B) };
+}
+
+function podcastSpeakerFor(line) {
+  const speakers = podcastSpeakers();
+  return line && String(line.speaker || 'A').toUpperCase() === 'B' ? speakers.B : speakers.A;
+}
+
+function renderPodcastText(text) {
+  const src = String(text || '');
+  const re = /[A-Za-z0-9][A-Za-z0-9'’+\-./#&_:;,!?()%]*(?:[ \t]+[A-Za-z0-9][A-Za-z0-9'’+\-./#&_:;,!?()%]*)*/g;
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = re.exec(src))) {
+    out += escapeHtml(src.slice(last, m.index));
+    out += `<bdi dir="ltr">${escapeHtml(m[0])}</bdi>`;
+    last = re.lastIndex;
+  }
+  out += escapeHtml(src.slice(last));
+  return out;
+}
+
+function podcastStorageKey(sourceId) {
+  return `lecat_podcast_${sourceId || 'general'}`;
+}
+
+function savePodcastState() {
+  if (!state.podcast) return;
+  try {
+    const key = podcastStorageKey(state.podcast.source_id);
+    localStorage.setItem(key, JSON.stringify({
+      title: state.podcast.title || '',
+      source_title: state.podcast.source_title || '',
+      source_id: state.podcast.source_id || null,
+      lines: state.podcast.lines || [],
+      speakers: state.podcast.speakers || null,
+      history_id: state.podcast.history_id || null,
+      index: state.podcastIndex || 0,
+      savedAt: Date.now(),
+    }));
+  } catch (e) { /* ignore */ }
+}
+
+function stopPodcastAudio() {
+  // Pause the actual audio element BEFORE resolving the line promise: the
+  // promise resolver clears state.podcastAudio, so resolving first used to
+  // leave the old audio playing in the background.
+  const a = state.podcastAudio;
+  state.podcastAudio = null;
+  if (a) {
+    try {
+      a.onended = null;
+      a.onerror = null;
+      a.pause();
+      a.currentTime = 0;
+      if (typeof a.removeAttribute === 'function') a.removeAttribute('src');
+      if (typeof a.load === 'function') a.load();
+    } catch (e) { /* ignore */ }
+  }
+  const resolver = state.podcastResolve;
+  state.podcastResolve = null;
+  if (typeof resolver === 'function') { try { resolver(); } catch (e) { /* ignore */ } }
+}
+
+function stopPodcast(save = true) {
+  state.podcastSeq += 1;
+  state.podcastPlaying = false;
+  stopPodcastAudio();
+  updatePodcastUI();
+  if (save) savePodcastState();
+}
+
+function setPodcastPageFocus(open) {
+  const view = $('#view-study-guide');
+  if (!view) return;
+  const head = view.querySelector(':scope > .section-head');
+  const tabs = $('#study-guide-tabs');
+  const guide = $('#study-guide-panel');
+  const pres = $('#presentation-panel');
+  const podcastPanel = $('#podcast-panel');
+  if (open) {
+    if (head) head.hidden = true;
+    if (tabs) tabs.hidden = true;
+    if (guide) guide.hidden = true;
+    if (pres) pres.hidden = true;
+    if (podcastPanel) podcastPanel.hidden = false;
+    if (state.currentView === 'study-guide') {
+      const titleEl = $('#page-title');
+      const subEl = $('#page-subtitle');
+      if (titleEl) titleEl.textContent = 'پادکست درسی';
+      if (subEl) subEl.textContent = 'گفتگوی صوتی دو نفره از منبع';
+    }
+  } else {
+    if (head) head.hidden = false;
+    if (tabs) tabs.hidden = false;
+    const current = state.sgTab === 'presentation' ? 'presentation' : (state.sgTab === 'podcast' ? 'podcast' : 'guide');
+    if (podcastPanel) podcastPanel.hidden = current !== 'podcast';
+    if (guide) guide.hidden = current !== 'guide';
+    if (pres) pres.hidden = current !== 'presentation';
+    if (state.currentView === 'study-guide') {
+      const meta = PAGE_META['study-guide'] || ['کمک آموزشی', ''];
+      const titleEl = $('#page-title');
+      const subEl = $('#page-subtitle');
+      if (titleEl) titleEl.textContent = meta[0];
+      if (subEl) subEl.textContent = meta[1];
+    }
+  }
+}
+
+function setPodcastStageOpen(open) {
+  const setup = $('#podcast-setup-view');
+  const stage = $('#podcast-play-view');
+  const wasOpen = !!state.podcastStageOpen;
+  state.podcastStageOpen = !!open;
+  if (setup) setup.hidden = !!open;
+  if (stage) stage.hidden = !open;
+  if (open) {
+    state.sgTab = 'podcast';
+    setPodcastPageFocus(true);
+    const view = $('#view-study-guide');
+    if (view) view.scrollTop = 0;
+  } else if (wasOpen) {
+    setPodcastPageFocus(false);
+    const view = $('#view-study-guide');
+    if (view) view.scrollTop = 0;
+  }
+}
+
+function openPodcastStage() {
+  if (!state.podcast || !Array.isArray(state.podcast.lines) || !state.podcast.lines.length) return;
+  setPodcastStageOpen(true);
+  updatePodcastUI();
+}
+
+function closePodcastStage() {
+  stopPodcast();
+  setPodcastStageOpen(false);
+  loadStudioHistory('podcast');
+}
+
+function updatePodcastUI() {
+  const titleEl = $('#podcast-title');
+  const progressEl = $('#podcast-progress-text');
+  const playBtn = $('#podcast-play-btn');
+  const linesEl = $('#podcast-lines');
+  const chatEl = $('#podcast-chat');
+  const emptyEl = $('#podcast-empty');
+  const finishBtn = $('#podcast-finish-btn');
+  const folderBtn = $('#podcast-open-folder-btn');
+  const hostStrip = $('#podcast-host-strip');
+  const p = state.podcast;
+  if (!linesEl || !chatEl) return;
+  if (!p || !Array.isArray(p.lines) || !p.lines.length) {
+    linesEl.innerHTML = '';
+    linesEl.dataset.podcastKey = '';
+    if (emptyEl) emptyEl.hidden = false;
+    if (hostStrip) hostStrip.innerHTML = '';
+    if (finishBtn) finishBtn.hidden = true;
+    return;
+  }
+  if (titleEl) titleEl.textContent = p.title || 'پادکست درسی';
+  const total = p.lines.length;
+  const idx = Math.min(Number(state.podcastIndex) || 0, total);
+  const playing = !!state.podcastPlaying;
+  const speakers = podcastSpeakers();
+  const key = JSON.stringify([p.history_id || '', p.source_id || '', p.title || '', p.lines]);
+  if (linesEl.dataset.podcastKey !== key) {
+    linesEl.dataset.podcastKey = key;
+    linesEl.innerHTML = p.lines.map((line, i) => {
+      const isB = String(line.speaker || 'A').toUpperCase() === 'B';
+      const sp = isB ? speakers.B : speakers.A;
+      const avatar = isB ? '/assets/avatar-male.svg' : '/assets/avatar-female.svg';
+      return `<div class="podcast-msg ${isB ? 'speaker-b' : 'speaker-a'}" data-podcast-line="${i}">
+        <img class="podcast-avatar" src="${avatar}" alt="${escapeHtml(sp.name)}">
+        <div class="podcast-bubble-wrap">
+          <div class="podcast-msg-name">${escapeHtml(sp.name)}</div>
+          <div class="podcast-bubble">${renderPodcastText(line.text || '')}</div>
+        </div>
+      </div>`;
+    }).join('');
+    try { chatEl.scrollTop = 0; } catch (e) { /* ignore */ }
+  }
+  if (hostStrip) {
+    hostStrip.innerHTML = `<span class="podcast-host-chip"><img src="/assets/avatar-female.svg" alt="">${escapeHtml(speakers.A.name)}</span><span class="podcast-host-chip"><img src="/assets/avatar-male.svg" alt="">${escapeHtml(speakers.B.name)}</span>`;
+  }
+  let visibleCount = 0;
+  let lastVisible = null;
+  linesEl.querySelectorAll('.podcast-msg').forEach((el, i) => {
+    const isVisible = i < idx || (playing && i === idx) || (!playing && idx >= total);
+    el.classList.toggle('visible', isVisible);
+    el.classList.toggle('active', playing && i === idx);
+    el.classList.toggle('played', i < idx || (!playing && idx >= total));
+    if (isVisible) { visibleCount += 1; lastVisible = el; }
+  });
+  if (emptyEl) emptyEl.hidden = visibleCount > 0;
+  if (progressEl) {
+    if (playing) progressEl.textContent = `در حال پخش پیام ${faNum(Math.min(idx + 1, total))} از ${faNum(total)}`;
+    else if (idx >= total) progressEl.textContent = `پایان پادکست • ${faNum(total)} پیام`;
+    else if (idx > 0) progressEl.textContent = `ادامه از پیام ${faNum(idx + 1)} از ${faNum(total)}`;
+    else progressEl.textContent = `آماده پخش • ${faNum(total)} پیام`;
+  }
+  if (playBtn) {
+    playBtn.disabled = playing;
+    playBtn.textContent = idx >= total ? '▶ پخش از اول' : (idx > 0 ? '▶ ادامه پخش' : '▶ پخش');
+  }
+  const stopBtn = $('#podcast-stop-btn');
+  if (stopBtn) stopBtn.disabled = !playing;
+  if (folderBtn) folderBtn.hidden = !state.podcastSavedPath;
+  if (finishBtn) finishBtn.hidden = !(!playing && idx >= total);
+  const scrollTarget = playing ? (linesEl.querySelector('.podcast-msg.active') || lastVisible) : (idx > 0 && idx < total ? lastVisible : null);
+  if (scrollTarget) {
+    const targetTop = scrollTarget.offsetTop;
+    const targetBottom = targetTop + scrollTarget.offsetHeight;
+    const viewTop = chatEl.scrollTop;
+    const viewBottom = viewTop + chatEl.clientHeight;
+    if (targetBottom > viewBottom - 8) {
+      chatEl.scrollTop = Math.max(0, Math.min(targetTop - 8, targetBottom - chatEl.clientHeight + 8));
+    } else if (targetTop < viewTop) {
+      chatEl.scrollTop = Math.max(0, targetTop - 8);
+    }
+  }
+}
+
+function loadPodcastForSource() {
+  const sel = $('#podcast-source');
+  const sourceId = sel ? Number(sel.value || 0) : 0;
+  stopPodcast(false);
+  let saved = null;
+  if (sourceId) {
+    try { saved = JSON.parse(localStorage.getItem(podcastStorageKey(sourceId)) || 'null'); } catch (e) { saved = null; }
+  }
+  if (saved && Array.isArray(saved.lines) && saved.lines.length) {
+    state.podcast = { ...saved, source_id: sourceId };
+    state.podcastIndex = Math.max(0, Math.min(saved.lines.length, Number(saved.index) || 0));
+  } else {
+    state.podcast = null;
+    state.podcastIndex = 0;
+  }
+  state.podcastSavedPath = '';
+  updatePodcastUI();
+}
+
+async function playPodcastFrom(index) {
+  const p = state.podcast;
+  if (!p || !Array.isArray(p.lines) || !p.lines.length) return;
+  stopPodcastAudio();
+  const seq = ++state.podcastSeq;
+  if (!Number.isFinite(index) || index < 0) index = 0;
+  if (index >= p.lines.length) index = 0;
+  state.podcastPlaying = true;
+  state.podcastIndex = index;
+  updatePodcastUI();
+  const playBtn = $('#podcast-play-btn');
+  try {
+    while (state.podcastIndex < p.lines.length) {
+      if (seq !== state.podcastSeq) return;
+      const i = state.podcastIndex;
+      const line = p.lines[i];
+      const sp = podcastSpeakerFor(line);
+      updatePodcastUI();
+      if (playBtn) playBtn.textContent = `⏳ آماده‌سازی پیام ${faNum(i + 1)}…`;
+      const data = await api('/api/tts', { method: 'POST', body: { text: line.text, engine: 'edge', voice: sp.voice } });
+      if (seq !== state.podcastSeq) return;
+      const blob = base64ToBlob(data.audio_base64, data.mime || 'audio/mpeg');
+      await new Promise((resolve, reject) => {
+        if (seq !== state.podcastSeq) { resolve(); return; }
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        state.podcastAudio = audio;
+        const speedEl = $('#podcast-speed');
+        const speed = Number((speedEl && speedEl.value) || state.podcastSpeed || 1) || 1;
+        audio.playbackRate = speed;
+        let done = false;
+        const finish = (err) => {
+          if (done) return;
+          done = true;
+          if (state.podcastResolve === release) state.podcastResolve = null;
+          try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+          if (state.podcastAudio === audio) state.podcastAudio = null;
+          if (err) reject(err); else resolve();
+        };
+        const release = () => finish();
+        state.podcastResolve = release;
+        audio.onended = () => finish();
+        audio.onerror = () => finish(new Error('فایل صوتی این پیام قابل پخش نبود.'));
+        const pr = audio.play();
+        if (pr && pr.catch) pr.catch((err) => finish(err || new Error('پخش صدا با خطا مواجه شد.')));
+      });
+      if (seq !== state.podcastSeq) return;
+      state.podcastIndex = i + 1;
+      savePodcastState();
+      if (state.podcastIndex >= p.lines.length) {
+        state.podcastPlaying = false;
+        state.podcastIndex = p.lines.length;
+        updatePodcastUI();
+        savePodcastState();
+        playSound('success');
+        return;
+      }
+      updatePodcastUI();
+    }
+  } catch (err) {
+    if (seq !== state.podcastSeq) return;
+    state.podcastPlaying = false;
+    updatePodcastUI();
+    const msg = err && err.name === 'NotAllowedError'
+      ? 'مرورگر اجازه پخش صدا را نداد؛ دوباره دکمه پخش را بزن.'
+      : (err && err.message ? err.message : 'خطای نامشخص');
+    toast(`پخش پادکست ناموفق بود: ${msg}`, 'err');
+  }
+}
+
+function togglePodcastPlay() {
+  if (!state.podcast || !state.podcast.lines || !state.podcast.lines.length) return;
+  if (state.podcastPlaying) { stopPodcast(); return; }
+  playPodcastFrom(state.podcastIndex);
+}
+
+function restartPodcast() {
+  if (!state.podcast || !state.podcast.lines || !state.podcast.lines.length) return;
+  stopPodcast();
+  state.podcastIndex = 0;
+  updatePodcastUI();
+  playPodcastFrom(0);
+}
+
+async function generatePodcast() {
+  const sourceId = Number(($('#podcast-source') && $('#podcast-source').value) || 0);
+  if (!sourceId) { toast('اول یک منبع انتخاب کن.', 'err'); return; }
+  const btn = $('#podcast-generate-btn');
+  const original = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> در حال ساخت پادکست…'; }
+  stopPodcast();
+  try {
+    const data = await api('/api/generate', {
+      method: 'POST',
+      body: {
+        action: 'podcast',
+        source_ids: [sourceId],
+        instruction: (($('#podcast-instruction') && $('#podcast-instruction').value) || '').trim(),
+      },
+    });
+    state.podcast = {
+      title: data.title || 'پادکست درسی',
+      source_title: data.source_title || '',
+      source_id: sourceId,
+      lines: Array.isArray(data.lines) ? data.lines : [],
+      speakers: data.speakers && typeof data.speakers === 'object' ? data.speakers : null,
+      history_id: data.history_id || null,
+    };
+    state.podcastIndex = 0;
+    state.podcastPlaying = false;
+    state.podcastSavedPath = '';
+    savePodcastState();
+    loadStudioHistory('podcast');
+    openPodcastStage();
+    toast('پادکست آماده شد؛ دکمه پخش را بزن.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = original; }
+  }
+}
+
+async function exportPodcast() {
+  const p = state.podcast;
+  if (!p || !Array.isArray(p.lines) || !p.lines.length) {
+    toast('اول یک پادکست بساز یا از تاریخچه انتخاب کن.', 'err');
+    return;
+  }
+  const btn = $('#podcast-export-btn');
+  if (btn && btn.disabled) return;
+  const original = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> در حال ساخت فایل صوتی…';
+  }
+  try {
+    const speakers = podcastSpeakers();
+    const data = await api('/api/podcast/export', {
+      method: 'POST',
+      body: {
+        title: p.title || 'پادکست درسی',
+        source_title: p.source_title || '',
+        lines: p.lines,
+        speakers,
+      },
+    });
+    state.podcastSavedPath = data.path || '';
+    updatePodcastUI();
+    toast(`فایل صوتی ذخیره شد: ${data.filename || 'podcast.mp3'}`, 'ok');
+    playSound('success');
+  } catch (err) {
+    toast(err.message || 'ذخیره فایل صوتی ناموفق بود.', 'err');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  }
+}
+
+function initPodcastSpeed() {
+  try {
+    const saved = parseFloat(localStorage.getItem('lecat_podcast_speed') || '1');
+    if (Number.isFinite(saved) && saved > 0) state.podcastSpeed = saved;
+  } catch (e) { state.podcastSpeed = 1; }
+  const sel = $('#podcast-speed');
+  if (sel) sel.value = String(state.podcastSpeed || 1);
+}
+
 /* ===================== Exam planner ===================== */
 function examPlanToSpeech(plan) {
   const data = (plan && plan.plan) || {};
@@ -5940,27 +6982,78 @@ async function deleteExamPlan(id) {
   }
 }
 
-/* ===================== Welcome & daily greeting ===================== */
+/* ===================== Welcome, name & daily greeting ===================== */
+const WHATS_NEW_NOTES = {
+  '1.1.0': [
+    'آزمون‌های ترکیبی و حالت «از خودم بپرس» با تصحیح هوشمند',
+    'استناد به منابع در پاسخ‌های گفتگو',
+    'پادکست درسی دو نفره با تاریخچه، خروجی MP3 و پخش شبیه گفتگو',
+    'دفترچه یادداشت با جستجو، برچسب و اتصال به منبع',
+    'نام شما در گفتگو، خوش‌آمد روزانه و تنظیمات',
+    'بهبود اتصال Ollama و پخش صدا',
+  ],
+};
+
+function markVersionSeen(version) {
+  if (state.settings) state.settings.last_seen_version = version;
+  api('/api/settings', { method: 'POST', body: { last_seen_version: version } })
+    .then((data) => { if (data.settings) state.settings = data.settings; })
+    .catch(() => {});
+}
+
+function maybeShowDailyGreeting() {
+  const s = state.settings;
+  if (!s || !s.welcome_ack) return;
+  if (s.daily_greeting_enabled === false) return;
+  const today = localTodayISO();
+  if (s.daily_greeting_date === today) return;
+  setTimeout(() => openWelcomeModal('daily'), 450);
+}
+
+function openWhatsNewModal(version) {
+  const notes = WHATS_NEW_NOTES[version] || ['نسخه جدید LeCat نصب شد؛ بهبودها و رفع خطاهای این نسخه فعال شد.'];
+  markVersionSeen(version);
+  const items = notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('');
+  const body = `<div class="welcome-body whats-new-body">
+      <img src="/assets/logo-256.png" alt="LeCat">
+      <h3>تغییرات نسخه ${escapeHtml(version)} 🎉</h3>
+      <p>این نسخه چیزهای جدیدی دارد؛ یک نگاه کوتاه به تغییراتش بینداز:</p>
+      <ul class="whats-new-list">${items}</ul>
+    </div>`;
+  openModal(`تغییرات نسخه ${version}`, body, [
+    { label: 'فهمیدم، بریم!', cls: 'btn-primary', id: 'whats-new-close-btn', onClick: closeModal },
+  ], {
+    wide: true,
+    onClose: () => { setTimeout(() => maybeShowDailyGreeting(), 250); },
+  });
+}
+
 function openWelcomeModal(kind) {
   const isWelcome = kind === 'welcome';
   const hour = iranDateParts().hour;
   const greet = hour < 12 ? 'صبح بخیر' : (hour < 17 ? 'وقت بخیر' : 'شب بخیر');
-  const title = isWelcome ? 'به LeCat خوش آمدی! 🐾' : `${greet}! 👋`;
+  const rawName = getUserName('');
+  const name = rawName || 'دوست من';
+  const title = isWelcome ? 'به LeCat خوش آمدی! 🐾' : `${greet}${rawName ? `، ${rawName}` : ''}! 👋`;
   const voiceText = isWelcome
-    ? 'سلام! خوشحالم که LeCat را برای همراهی درس و مطالعه‌ات انتخاب کردی. من اینجا هستم تا یادگیری را برایت ساده‌تر، منظم‌تر و شیرین‌تر کنم. بزن بریم!'
-    : 'سلام! امروز را با یک قدم کوچک یادگیری شروع کنیم؟ من آماده‌ام؛ بزن بریم!';
+    ? 'سلام! خوشحالم که LeCat را برای همراهی درس و مطالعه‌ات انتخاب کردی. اول اسمت را بنویس تا از این به بعد با همون صدات کنم. بزن بریم!'
+    : `سلام ${name}! امروز را با یک قدم کوچک یادگیری شروع کنیم؟ من آماده‌ام؛ بزن بریم!`;
   const body = isWelcome
     ? `<div class="welcome-body">
         <img src="/assets/logo-256.png" alt="LeCat">
         <h3>خوشحالم که LeCat را انتخاب کردی!</h3>
         <p>من همراه مطالعه‌ی تو هستم تا کتاب‌ها و جزوه‌هایت را به گفتگو، خلاصه، فلش‌کارت، آزمون و پاورپوینت تبدیل کنم.</p>
+        <div class="welcome-name-field">
+          <label for="welcome-name-input">اسمت را بنویس تا از این به بعد با همون صدات کنم:</label>
+          <input id="welcome-name-input" class="input" maxlength="40" placeholder="مثلاً: مبین" autocomplete="off">
+        </div>
         <p>بیا با هم یادگیری را ساده‌تر، منظم‌تر و شیرین‌تر کنیم. 🐾</p>
         <ul><li>گفتگوی تدریسی</li><li>خلاصه و ترجمه</li><li>فلش‌کارت</li><li>آزمون</li><li>پاورپوینت</li></ul>
       </div>`
     : `<div class="welcome-body">
         <img src="/assets/logo-256.png" alt="LeCat">
-        <h3>${escapeHtml(greet)}!</h3>
-        <p>امروز را با یادگیری شروع کنیم؟</p>
+        <h3>${escapeHtml(greet)}${rawName ? `، ${escapeHtml(rawName)}` : ''}!</h3>
+        <p>${rawName ? `${escapeHtml(rawName)} جان، ` : ''}امروز را با یادگیری شروع کنیم؟</p>
         <p>حتی چند دقیقه مطالعه هم تو را به هدفت نزدیک‌تر می‌کند. من آماده‌ام! 🐾</p>
       </div>`;
   openModal(title, body, [
@@ -5970,35 +7063,58 @@ function openWelcomeModal(kind) {
       id: isWelcome ? 'welcome-start-btn' : 'daily-start-btn',
       onClick: async () => {
         if (isWelcome) {
+          const input = $('#welcome-name-input');
+          const nameValue = input ? input.value.replace(/\s+/g, ' ').trim() : '';
+          if (!nameValue) {
+            toast('لطفاً اول اسمت را بنویس.', 'err');
+            if (input) { try { input.focus(); } catch (e) { /* ignore */ } }
+            return;
+          }
           try {
-            const data = await api('/api/settings', { method: 'POST', body: { welcome_ack: true } });
+            const version = String(updateCurrentVersion() || '').trim();
+            const data = await api('/api/settings', {
+              method: 'POST',
+              body: { welcome_ack: true, user_name: nameValue.slice(0, 40), last_seen_version: version },
+            });
             if (data.settings) state.settings = data.settings;
           } catch (e) { /* ignore */ }
+          closeModal();
+          applySettingsUI();
         } else {
           try {
             const data = await api('/api/settings', { method: 'POST', body: { daily_greeting_date: localTodayISO() } });
             if (data.settings) state.settings = data.settings;
           } catch (e) { /* ignore */ }
+          closeModal();
         }
-        closeModal();
       },
     },
   ], {
-    onOpen: () => { autoSpeakText(voiceText, { silent: true, delay: 350 }); },
+    onOpen: () => {
+      if (isWelcome) {
+        setTimeout(() => {
+          const el = $('#welcome-name-input');
+          if (el) { try { el.focus(); } catch (e) { /* ignore */ } }
+        }, 120);
+      }
+      autoSpeakText(voiceText, { silent: true, delay: 350 });
+    },
   });
 }
 
 async function maybeShowStartupModals() {
   const s = state.settings;
   if (!s) return;
+  const version = String(updateCurrentVersion() || '').trim();
   if (!s.welcome_ack) {
     setTimeout(() => openWelcomeModal('welcome'), 350);
     return;
   }
-  if (s.daily_greeting_enabled === false) return;
-  const today = localTodayISO();
-  if (s.daily_greeting_date === today) return;
-  setTimeout(() => openWelcomeModal('daily'), 500);
+  if (version && String(s.last_seen_version || '').trim() !== version) {
+    setTimeout(() => openWhatsNewModal(version), 400);
+    return;
+  }
+  maybeShowDailyGreeting();
 }
 
 /* ===================== In-app updates ===================== */
@@ -6010,7 +7126,7 @@ function stopUpdatePolling() {
 }
 
 function updateCurrentVersion() {
-  return (state.settings && state.settings.version) || '1.0.0';
+  return (state.settings && state.settings.version) || '1.1.0';
 }
 
 function renderUpdateAll() {
@@ -6146,7 +7262,8 @@ async function handleUpdateAction(action) {
 
 async function checkForUpdates(manual = false, opts = {}) {
   try {
-    const data = await api('/api/update/check' + (manual ? '?force=1' : ''));
+    const force = manual || opts.force || opts.manual;
+    const data = await api('/api/update/check' + (force ? '?force=1' : ''));
     const info = data.update || {};
     state.updateInfo = info;
     if (manual || opts.manual) {
@@ -6160,7 +7277,26 @@ async function checkForUpdates(manual = false, opts = {}) {
       const ver = info.latest_version || '';
       if (state.updateDismissed !== ver && state.updateAutoOpened !== ver) {
         state.updateAutoOpened = ver;
-        openUpdateModal(false);
+        toast(`نسخه جدید LeCat (${ver}) در دسترس است.`, 'ok');
+        const openWhenFree = () => {
+          if ($('#modal-backdrop').hidden) {
+            openUpdateModal(false);
+            return true;
+          }
+          return false;
+        };
+        if (!openWhenFree()) {
+          let tries = 0;
+          const timer = setInterval(() => {
+            tries += 1;
+            if ($('#modal-backdrop').hidden) {
+              clearInterval(timer);
+              openUpdateModal(false);
+            } else if (tries > 360) {
+              clearInterval(timer);
+            }
+          }, 500);
+        }
       }
     }
     return info;
@@ -6188,8 +7324,9 @@ async function openUpdateModal(manual = false) {
 }
 
 function startUpdateAutoCheck() {
-  checkForUpdates(false, { auto: true, render: true });
-  setInterval(() => { checkForUpdates(false, { auto: true, render: true }); }, 6 * 60 * 60 * 1000);
+  // Silent check on every app launch (forced so a cached result never hides a new release).
+  checkForUpdates(false, { auto: true, force: true, render: true });
+  setInterval(() => { checkForUpdates(false, { auto: true, force: true, render: true }); }, 6 * 60 * 60 * 1000);
 }
 
 /* ===================== Flashcard due help ===================== */
@@ -6266,6 +7403,17 @@ function bindEvents() {
     renderDueBanner(state.plan);
   });
   $('#font-size-select').addEventListener('change', changeFontSize);
+  const saveUserNameBtn = $('#save-user-name-btn');
+  if (saveUserNameBtn) saveUserNameBtn.addEventListener('click', saveUserName);
+  const userNameInput = $('#user-name-input');
+  if (userNameInput) {
+    userNameInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        saveUserName();
+      }
+    });
+  }
   $('#tts-engine-select').addEventListener('change', changeTtsEngine);
   $('#tts-voice-select').addEventListener('change', changeTtsVoice);
   $('#tinyava-download-btn').addEventListener('click', startTinyAvaDownload);
@@ -6335,6 +7483,43 @@ function bindEvents() {
   const dueHelpBtn = $('#due-help-btn');
   if (dueHelpBtn) dueHelpBtn.addEventListener('click', openDueHelpModal);
   $$('#study-guide-tabs .view-tab').forEach((btn) => btn.addEventListener('click', () => setStudyGuideTab(btn.dataset.sgTab)));
+  const podcastGen = $('#podcast-generate-btn');
+  if (podcastGen) podcastGen.addEventListener('click', generatePodcast);
+  const podcastPlay = $('#podcast-play-btn');
+  if (podcastPlay) podcastPlay.addEventListener('click', togglePodcastPlay);
+  const podcastRestart = $('#podcast-restart-btn');
+  if (podcastRestart) podcastRestart.addEventListener('click', restartPodcast);
+  const podcastExport = $('#podcast-export-btn');
+  if (podcastExport) podcastExport.addEventListener('click', exportPodcast);
+  const podcastFolder = $('#podcast-open-folder-btn');
+  if (podcastFolder) podcastFolder.addEventListener('click', () => {
+    if (state.podcastSavedPath) openOutputFolder({ file: state.podcastSavedPath });
+    else openOutputFolder({ folder: 'podcast' });
+  });
+  const podcastBack = $('#podcast-back-btn');
+  if (podcastBack) podcastBack.addEventListener('click', closePodcastStage);
+  const podcastStop = $('#podcast-stop-btn');
+  if (podcastStop) podcastStop.addEventListener('click', () => stopPodcast());
+  const podcastFinish = $('#podcast-finish-btn');
+  if (podcastFinish) podcastFinish.addEventListener('click', closePodcastStage);
+  const podcastSource = $('#podcast-source');
+  if (podcastSource) podcastSource.addEventListener('change', () => loadPodcastForSource());
+  const podcastSpeed = $('#podcast-speed');
+  if (podcastSpeed) podcastSpeed.addEventListener('change', () => {
+    const speed = Number(podcastSpeed.value) || 1;
+    state.podcastSpeed = speed;
+    try { localStorage.setItem('lecat_podcast_speed', String(speed)); } catch (e) { /* ignore */ }
+    if (state.podcastAudio) {
+      try { state.podcastAudio.playbackRate = speed; } catch (e) { /* ignore */ }
+    }
+  });
+  const podcastLines = $('#podcast-lines');
+  if (podcastLines) podcastLines.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-podcast-line]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.podcastLine);
+    if (Number.isFinite(idx)) playPodcastFrom(idx);
+  });
   $$('#presentation-mode-tabs .view-tab').forEach((btn) => btn.addEventListener('click', () => setPresentationMode(btn.dataset.presMode)));
   const presGen = $('#pres-generate-btn');
   if (presGen) presGen.addEventListener('click', generatePresentation);
@@ -6635,6 +7820,35 @@ function bindEvents() {
   $('#quiz-retry-btn').addEventListener('click', exitQuiz);
   $('#quiz-export-btn').addEventListener('click', exportCurrentQuiz);
 
+  // Notebook
+  const newNoteBtn = $('#new-note-btn');
+  if (newNoteBtn) newNoteBtn.addEventListener('click', newNoteInEditor);
+  const newNoteInline = $('#new-note-inline-btn');
+  if (newNoteInline) newNoteInline.addEventListener('click', newNoteInEditor);
+  const saveNoteBtn = $('#save-note-btn');
+  if (saveNoteBtn) saveNoteBtn.addEventListener('click', saveNote);
+  const deleteNoteBtn = $('#delete-note-btn');
+  if (deleteNoteBtn) deleteNoteBtn.addEventListener('click', deleteCurrentNote);
+  const notesSearch = $('#notes-search-input');
+  if (notesSearch) notesSearch.addEventListener('input', () => {
+    state.notesQuery = notesSearch.value || '';
+    renderNotesList();
+  });
+  const notesList = $('#notes-list');
+  if (notesList) notesList.addEventListener('click', (ev) => {
+    const row = ev.target.closest('[data-note-open]');
+    if (!row) return;
+    const id = Number(row.dataset.noteOpen);
+    const note = (state.notes || []).find((n) => Number(n.id) === id);
+    if (note) {
+      openNoteInEditor(note);
+      const panel = $('#note-editor-panel');
+      if (panel && panel.scrollIntoView) {
+        try { panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) { /* ignore */ }
+      }
+    }
+  });
+
   // Summary / translation / study guide
   $('#summary-translate-tabs').addEventListener('click', (ev) => {
     const btn = ev.target.closest('[data-st-tab]');
@@ -6655,7 +7869,7 @@ function bindEvents() {
     renderStudioResult('sg', null);
     loadStudioHistory('study_guide');
   });
-  ['#st-history-list', '#sg-history-list', '#pres-history-list'].forEach((sel) => {
+  ['#st-history-list', '#sg-history-list', '#pres-history-list', '#podcast-history-list'].forEach((sel) => {
     const el = $(sel);
     if (!el) return;
     el.addEventListener('click', (ev) => {
@@ -6677,6 +7891,7 @@ function bindEvents() {
     ['#st-history-toggle', () => (state.stTab === 'translate' ? 'translation' : 'summary')],
     ['#sg-history-toggle', () => 'study_guide'],
     ['#pres-history-toggle', () => 'presentation'],
+    ['#podcast-history-toggle', () => 'podcast'],
   ];
   studioHistoryToggles.forEach(([sel, kindFn]) => {
     const btn = $(sel);
@@ -6833,6 +8048,7 @@ async function init() {
   bindEvents();
   bindGlobalUiSounds();
   initExamDateInputs();
+  initPodcastSpeed();
   updateQuizHistoryCollapse();
   updateWrongBankCollapse();
   updateThemeButton();

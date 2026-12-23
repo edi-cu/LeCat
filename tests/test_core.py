@@ -32,11 +32,16 @@ from backend.retrieval import build_chat_context, tokenize
 from backend.srs import review_card
 from backend.tts import (
     MAX_TTS_CHARS,
+    PODCAST_FEMALE_NAMES,
+    PODCAST_MALE_NAMES,
     detect_ai_tts,
     edge_english_voice_for,
     list_edge_voices,
     normalize_tts_text,
     pcm_to_wav,
+    podcast_line_speech,
+    podcast_speakers,
+    podcast_voice_pair,
     split_edge_spans,
     synthesize_ai_tts,
     synthesize_edge_tts,
@@ -404,7 +409,7 @@ class ServerTests(TempDataMixin, unittest.TestCase):
         self.request("/api/cards", "POST", {"front": "Q", "back": "A"})
         self.server.db.create_session("s")
         status, data = self.request("/api/data/stats")
-        self.assertEqual(data["stats"], {"sources": 1, "cards": 1, "sessions": 1})
+        self.assertEqual(data["stats"], {"sources": 1, "cards": 1, "sessions": 1, "notes": 0})
         storage = data["storage"]
         self.assertGreater(storage["total"], 0)
         self.assertGreaterEqual(storage["uploads"], len("متن".encode("utf-8")))
@@ -414,10 +419,10 @@ class ServerTests(TempDataMixin, unittest.TestCase):
         status, data = self.request("/api/data/clear", "POST", {"sources": True})
         self.assertEqual(status, 200)
         self.assertFalse(stored.exists())
-        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 0, "cards": 1, "sessions": 1})
+        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 0, "cards": 1, "sessions": 1, "notes": 0})
         status, data = self.request("/api/data/clear", "POST", {"cards": True, "sessions": True})
         self.assertEqual(status, 200)
-        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 0, "cards": 0, "sessions": 0})
+        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 0, "cards": 0, "sessions": 0, "notes": 0})
         status, data = self.request("/api/data/clear", "POST", {})
         self.assertEqual(status, 400)
 
@@ -556,6 +561,235 @@ class ServerTests(TempDataMixin, unittest.TestCase):
         status, data = self.request("/api/quiz/results/999999", "DELETE")
         self.assertEqual(status, 200)
         self.assertFalse(data["removed"])
+
+    def test_mixed_quiz_grading_podcast_and_citations(self):
+        import backend.app as app_mod
+        from backend.retrieval import build_chat_context
+        content = base64.b64encode("فتوسنتز در گیاهان با جذب نور خورشید انجام می‌شود و اکسیژن آزاد می‌کند.".encode("utf-8")).decode("ascii")
+        status, src_data = self.request("/api/sources/upload", "POST", {"filename": "notes.txt", "content_base64": content})
+        self.assertEqual(status, 200)
+        sid = src_data["source"]["id"]
+
+        citations_ctx, info = build_chat_context(
+            [{"id": sid, "title": "notes", "pages": [{"page": 1, "text": "فتوسنتز فرایند ساخت غذا در گیاهان است.", "status": "ok"}]}],
+            "فتوسنتز چیست؟",
+        )
+        self.assertTrue(info["citations"])
+        self.assertEqual(info["citations"][0]["source_id"], sid)
+        self.assertEqual(info["citations"][0]["page"], 1)
+        self.assertIn("فتوسنتز", info["citations"][0]["snippet"])
+
+        session = self.server.db.create_session("گفتگو")
+        saved_msg = self.server.db.add_message(session["id"], "assistant", "پاسخ", citations=info["citations"])
+        self.assertEqual(saved_msg["citations"][0]["source_title"], "notes")
+        status, data = self.request(f"/api/sessions/{session['id']}")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["messages"][-1]["citations"][0]["page"], 1)
+
+        captured = {}
+
+        class FakeClient:
+            def generate_json(self, system_prompt, user_prompt, schema):
+                captured["system"] = system_prompt
+                captured["user"] = user_prompt
+                if "پادکست" in system_prompt:
+                    return {"title": "پادکست فتوسنتز", "lines": [
+                        {"speaker": "A", "text": "سلام! امروز درباره فتوسنتز حرف می‌زنیم."},
+                        {"speaker": "B", "text": "فتوسنتز غذا را از نور خورشید می‌سازد."},
+                    ]}
+                if "ارزیاب" in system_prompt:
+                    return {"correct": False, "score": 40, "feedback": "نکته اصلی جا افتاده است."}
+                return {"title": "آزمون ترکیبی", "questions": [
+                    {"type": "mcq", "question": "کدام گزینه درست است؟", "options": ["الف", "ب", "پ", "ت"], "answer_index": 0, "answer": "الف", "explanation": "الف درست است."},
+                    {"type": "true_false", "question": "فتوسنتز اکسیژن آزاد می‌کند.", "options": ["درست", "غلط"], "answer_index": 0, "answer": "درست", "explanation": "درست است."},
+                    {"type": "fill_blank", "question": "گیاهان با ____ غذا می‌سازند.", "answer": "نور خورشید", "explanation": "نور خورشید."},
+                    {"type": "short_answer", "question": "فتوسنتز چیست؟", "answer": "ساخت غذا در گیاهان", "explanation": "ساخت غذا."},
+                    {"type": "essay", "question": "نقش فتوسنتز را توضیح بده.", "answer": "تولید غذا و اکسیژن", "explanation": "تولید غذا."},
+                ]}
+
+        original = app_mod._client_from_config
+        app_mod._client_from_config = lambda *a, **k: FakeClient()
+        try:
+            status, data = self.request("/api/generate", "POST", {
+                "action": "quiz", "source_ids": [sid], "count": 5, "quiz_mode": "mixed",
+            })
+            self.assertEqual(status, 200)
+            qs = data["quiz"]["questions"]
+            self.assertEqual(len(qs), 5)
+            self.assertEqual([q["type"] for q in qs], ["mcq", "true_false", "fill_blank", "short_answer", "essay"])
+            self.assertEqual(qs[2]["answer"], "نور خورشید")
+            self.assertEqual(data["quiz"]["quiz_mode"], "mixed")
+
+            status, data = self.request("/api/quiz/grade", "POST", {
+                "question": "گیاهان با ____ غذا می‌سازند.", "type": "fill_blank",
+                "reference_answer": "نور خورشید", "user_answer": " نور  خورشید ", "explanation": "",
+            })
+            self.assertEqual(status, 200)
+            self.assertTrue(data["correct"])
+            self.assertEqual(data["method"], "local")
+
+            status, data = self.request("/api/quiz/grade", "POST", {
+                "question": "فتوسنتز چیست؟", "type": "short_answer",
+                "reference_answer": "ساخت غذا در گیاهان", "user_answer": "گیاهان غذا می‌سازند", "explanation": "",
+            })
+            self.assertEqual(status, 200)
+            self.assertFalse(data["correct"])
+            self.assertEqual(data["score"], 40)
+            self.assertIn("جا افتاده", data["feedback"])
+
+            status, data = self.request("/api/generate", "POST", {
+                "action": "podcast", "source_ids": [sid], "instruction": "مرور سریع",
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(data["type"], "podcast")
+            self.assertEqual(len(data["lines"]), 2)
+            self.assertEqual(data["lines"][0]["speaker"], "A")
+            self.assertEqual(data["lines"][1]["speaker"], "B")
+            self.assertEqual(captured["system"], app_mod.prompts.PODCAST_SYSTEM)
+        finally:
+            app_mod._client_from_config = original
+
+        status, data = self.request("/api/quiz/results", "POST", {
+            "title": "آزمون ترکیبی", "total": 2, "correct": 1, "source_title": "notes",
+            "details": [
+                {"type": "fill_blank", "question": "گیاهان با ____ غذا می‌سازند.", "options": [],
+                 "selected": "خاک", "answer": -1, "answer_text": "نور خورشید", "explanation": "نور خورشید."},
+                {"type": "mcq", "question": "کدام گزینه درست است؟", "options": ["الف", "ب"],
+                 "selected": 0, "answer": 0, "answer_text": "الف", "explanation": "الف."},
+            ],
+            "wrong_questions": [
+                {"type": "fill_blank", "question": "گیاهان با ____ غذا می‌سازند.", "options": [],
+                 "answer_index": -1, "answer_text": "نور خورشید", "explanation": "نور خورشید."},
+            ],
+            "correct_questions": ["کدام گزینه درست است؟"],
+        })
+        self.assertEqual(status, 200)
+        status, wrong = self.request("/api/wrong-questions")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(wrong["questions"]), 1)
+        self.assertEqual(wrong["questions"][0]["qtype"], "fill_blank")
+        self.assertEqual(wrong["questions"][0]["answer_text"], "نور خورشید")
+
+    def test_podcast_history_export_speakers_and_voices(self):
+        import backend.app as app_mod
+
+        pair = podcast_voice_pair("fa-IR-FaridNeural")
+        self.assertEqual(pair["male"], "fa-IR-FaridNeural")
+        self.assertEqual(pair["female"], "fa-IR-DilaraNeural")
+        custom = podcast_voice_pair("fa-IR-AriaNeural")
+        self.assertEqual(custom["female"], "fa-IR-AriaNeural")
+        self.assertEqual(custom["male"], "fa-IR-FaridNeural")
+        speakers = podcast_speakers("fa-IR-DilaraNeural")
+        self.assertIn(speakers["A"]["name"], PODCAST_FEMALE_NAMES)
+        self.assertIn(speakers["B"]["name"], PODCAST_MALE_NAMES)
+        self.assertEqual(speakers["A"]["voice"], "fa-IR-DilaraNeural")
+        self.assertEqual(speakers["B"]["voice"], "fa-IR-FaridNeural")
+        self.assertEqual(podcast_line_speech(speakers["A"]["name"], "سلام"), "سلام")
+
+        content = base64.b64encode("فتوسنتز در گیاهان با جذب نور خورشید انجام می‌شود.".encode("utf-8")).decode("ascii")
+        status, src_data = self.request("/api/sources/upload", "POST", {"filename": "notes.txt", "content_base64": content})
+        self.assertEqual(status, 200)
+        sid = src_data["source"]["id"]
+
+        class FakeClient:
+            def generate_json(self, system_prompt, user_prompt, schema):
+                return {"title": "پادکست فتوسنتز", "lines": [
+                    {"speaker": "A", "text": "سلام! امروز درباره فتوسنتز حرف می‌زنیم."},
+                    {"speaker": "B", "text": "فتوسنتز غذا را از نور خورشید می‌سازد."},
+                ]}
+
+        original_client = app_mod._client_from_config
+        app_mod._client_from_config = lambda *a, **k: FakeClient()
+        try:
+            status, data = self.request("/api/generate", "POST", {
+                "action": "podcast", "source_ids": [sid], "instruction": "مرور سریع",
+            })
+        finally:
+            app_mod._client_from_config = original_client
+        self.assertEqual(status, 200)
+        self.assertEqual(data["type"], "podcast")
+        self.assertIn("history_id", data)
+        self.assertEqual(set(data["speakers"].keys()), {"A", "B"})
+        self.assertTrue(data["speakers"]["A"]["name"])
+        self.assertTrue(data["speakers"]["B"]["name"])
+
+        status, hist = self.request("/api/studio-results?kind=podcast")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(hist["results"]), 1)
+        item = hist["results"][0]
+        self.assertEqual(item["kind"], "podcast")
+        self.assertEqual(item["category"], "podcast")
+        self.assertEqual(item["line_count"], 2)
+        self.assertEqual(item["speaker_names"], [data["speakers"]["A"]["name"], data["speakers"]["B"]["name"]])
+        self.assertNotIn("podcast", item)
+        status, detail = self.request(f"/api/studio-results/{item['id']}")
+        self.assertEqual(status, 200)
+        saved_podcast = detail["result"]["podcast"]
+        self.assertEqual(len(saved_podcast["lines"]), 2)
+        self.assertEqual(saved_podcast["speakers"]["A"]["name"], data["speakers"]["A"]["name"])
+
+        tts_calls = []
+
+        def fake_edge_tts(text, *, voice="", proxy=""):
+            tts_calls.append((text, voice))
+            return {"audio": b"MP3:" + str(len(tts_calls)).encode("ascii") + b":", "voice": voice}
+
+        original_tts = app_mod.synthesize_edge_tts
+        app_mod.synthesize_edge_tts = fake_edge_tts
+        try:
+            status, exported = self.request("/api/podcast/export", "POST", {
+                "title": "پادکست فتوسنتز",
+                "source_title": "notes",
+                "lines": data["lines"],
+                "speakers": data["speakers"],
+            })
+            self.assertEqual(status, 200)
+            out_path = Path(exported["path"])
+            self.assertTrue(out_path.exists())
+            self.assertEqual(out_path.suffix.lower(), ".mp3")
+            self.assertIn("پادکست‌ها", out_path.parts)
+            self.assertEqual(out_path.read_bytes(), b"MP3:1:MP3:2:")
+            self.assertEqual(exported["lines"], 2)
+            self.assertEqual(len(tts_calls), 2)
+            self.assertEqual(tts_calls[0][0], data["lines"][0]["text"])
+            self.assertNotIn(data["speakers"]["A"]["name"], tts_calls[0][0])
+            self.assertEqual(tts_calls[1][0], data["lines"][1]["text"])
+            self.assertEqual(tts_calls[0][1], data["speakers"]["A"]["voice"])
+            self.assertEqual(tts_calls[1][1], data["speakers"]["B"]["voice"])
+            status, listing = self.request("/api/output-files")
+            self.assertEqual(status, 200)
+            matches = [f for f in listing["files"] if f["path"] == str(out_path)]
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0]["category"], "podcast")
+        finally:
+            app_mod.synthesize_edge_tts = original_tts
+
+    def test_notes_crud_search_and_clear(self):
+        status, data = self.request("/api/notes", "POST", {
+            "title": "یادداشت فصل اول", "content": "فتوسنتز در کلروپلاست انجام می‌شود.",
+            "tags": "زیست، فصل اول", "source_title": "زیست‌شناسی",
+        })
+        self.assertEqual(status, 200)
+        note = data["note"]
+        self.assertEqual(note["title"], "یادداشت فصل اول")
+        status, data = self.request("/api/notes")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(data["notes"]), 1)
+        self.assertEqual(self.request("/api/data/stats")[1]["stats"]["notes"], 1)
+        status, data = self.request("/api/notes", "POST", {
+            "id": note["id"], "title": "یادداشت ویرایش‌شده", "content": "متن جدید درباره mitosis",
+            "tags": "زیست، میتوز", "source_title": "زیست‌شناسی",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["note"]["title"], "یادداشت ویرایش‌شده")
+        status, data = self.request("/api/notes?q=mitosis")
+        self.assertEqual(len(data["notes"]), 1)
+        status, data = self.request("/api/notes?q=zzzznotfound")
+        self.assertEqual(len(data["notes"]), 0)
+        status, data = self.request(f"/api/notes/{note['id']}", "DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(data["removed"])
+        self.assertEqual(self.request("/api/notes")[1]["notes"], [])
 
     def test_output_files_list_and_delete(self):
         status, data = self.request("/api/export", "POST", {
@@ -899,7 +1133,7 @@ class ServerTests(TempDataMixin, unittest.TestCase):
         status, data = self.request("/api/settings", "POST", {"provider": "ollama"})
         self.assertEqual(data["settings"]["provider"], "ollama")
         self.assertFalse(data["settings"]["needs_key"])
-        self.assertEqual(data["settings"]["model"], "llama3.1")
+        self.assertEqual(data["settings"]["model"], "")
 
         status, data = self.request("/api/settings", "POST", {"provider": "gemini"})
         self.assertEqual(data["settings"]["provider"], "gemini")
@@ -910,6 +1144,135 @@ class ServerTests(TempDataMixin, unittest.TestCase):
         status, data = self.request("/api/settings/reset", "POST", {})
         self.assertEqual(data["settings"]["provider"], "gemini")
         self.assertFalse(data["settings"]["has_key"])
+
+    def test_ollama_dynamic_local_models_and_chat(self):
+        import socket
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        state = {"tags": ["gemma4:e4b-it-qat", "gemma4:cloud"], "v1_ok": False, "chat": []}
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _send(self, code, obj):
+                raw = json.dumps(obj).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                if self.path == "/v1/models":
+                    if not state["v1_ok"]:
+                        self._send(404, {"error": "not found"})
+                        return
+                    self._send(200, {"object": "list", "data": [{"id": n} for n in state["tags"]]})
+                    return
+                if self.path == "/api/tags":
+                    self._send(200, {"models": [{"name": n} for n in state["tags"]]})
+                    return
+                self._send(404, {"error": "not found"})
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                if self.path == "/v1/chat/completions":
+                    state["chat"].append({"path": self.path, "body": body, "auth": self.headers.get("Authorization")})
+                    self._send(200, {"choices": [{"message": {"role": "assistant", "content": "پاسخ محلی"}}]})
+                    return
+                self._send(404, {"error": "not found"})
+
+        fake = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=fake.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{fake.server_address[1]}/v1"
+        try:
+            status, data = self.request("/api/settings", "POST", {
+                "provider": "ollama", "base_url": base, "model": "old-missing-model",
+            })
+            self.assertEqual(status, 200)
+            self.assertFalse(data["settings"]["needs_key"])
+
+            # /v1/models errors -> fallback to /api/tags; :cloud models filtered out.
+            status, data = self.request("/api/settings/models", "POST", {"provider": "ollama", "base_url": base})
+            self.assertEqual(status, 200)
+            self.assertEqual([m["id"] for m in data["models"]], ["gemma4:e4b-it-qat"])
+            self.assertEqual(data["suggested_model"], "gemma4:e4b-it-qat")
+            cfg = load_config()
+            self.assertEqual(cfg["model"], "gemma4:e4b-it-qat")
+            self.assertEqual(cfg["provider_models"]["ollama"]["model"], "gemma4:e4b-it-qat")
+            self.assertEqual(cfg["available_models"], ["gemma4:e4b-it-qat"])
+
+            # Chat goes to /v1/chat/completions with the selected local model and no API key.
+            status, data = self.request("/api/settings/test", "POST", {"provider": "ollama", "base_url": base})
+            self.assertEqual(status, 200)
+            self.assertEqual(state["chat"][-1]["path"], "/v1/chat/completions")
+            self.assertEqual(state["chat"][-1]["body"]["model"], "gemma4:e4b-it-qat")
+            self.assertIsNone(state["chat"][-1]["auth"])
+
+            # Newly installed local model appears after refresh; /v1/models success path works.
+            state["v1_ok"] = True
+            state["tags"] = ["gemma4:e4b-it-qat", "gemma4:cloud", "qwen3:8b"]
+            status, data = self.request("/api/settings/models", "POST", {"provider": "ollama", "base_url": base})
+            self.assertEqual(status, 200)
+            self.assertEqual([m["id"] for m in data["models"]], ["gemma4:e4b-it-qat", "qwen3:8b"])
+            self.assertEqual(data["suggested_model"], "gemma4:e4b-it-qat")
+
+            # If the saved model was removed, the first local model is chosen and persisted.
+            state["tags"] = ["qwen3:8b", "gemma4:cloud"]
+            status, data = self.request("/api/settings/models", "POST", {"provider": "ollama", "base_url": base})
+            self.assertEqual(status, 200)
+            self.assertEqual([m["id"] for m in data["models"]], ["qwen3:8b"])
+            self.assertEqual(data["suggested_model"], "qwen3:8b")
+            cfg = load_config()
+            self.assertEqual(cfg["model"], "qwen3:8b")
+            self.assertEqual(cfg["provider_models"]["ollama"]["model"], "qwen3:8b")
+
+            # Local 127.0.0.1 calls bypass even an explicitly configured proxy.
+            client = OpenAICompatClient("ollama", "", "gemma4:e4b-it-qat",
+                                        proxy="http://127.0.0.1:9", base_url=base)
+            state["chat"].clear()
+            reply = client.generate_content([{"role": "user", "parts": [{"text": "سلام"}]}])
+            self.assertEqual(reply, "پاسخ محلی")
+            self.assertEqual(state["chat"][0]["path"], "/v1/chat/completions")
+            self.assertEqual(state["chat"][0]["body"]["model"], "gemma4:e4b-it-qat")
+            self.assertIsNone(state["chat"][0]["auth"])
+
+            # Unreachable server -> clear Persian message.
+            sock = socket.socket()
+            sock.bind(("127.0.0.1", 0))
+            closed_port = sock.getsockname()[1]
+            sock.close()
+            status, err = self.request("/api/settings/models", "POST", {
+                "provider": "ollama", "base_url": f"http://127.0.0.1:{closed_port}/v1",
+            })
+            self.assertIn(status, (400, 500, 502))
+            self.assertIn("Ollama در حال اجرا نیست؛ برنامه Ollama را باز کن.", err.get("error", ""))
+        finally:
+            fake.shutdown()
+            fake.server_close()
+
+    def test_user_name_and_last_seen_version_settings(self):
+        status, data = self.request("/api/settings")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["settings"]["user_name"], "")
+        self.assertEqual(data["settings"]["last_seen_version"], "")
+        status, data = self.request("/api/settings", "POST", {
+            "user_name": "  مبین   رضایی ", "welcome_ack": True, "last_seen_version": "1.1.0",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["settings"]["user_name"], "مبین رضایی")
+        self.assertEqual(data["settings"]["last_seen_version"], "1.1.0")
+        cfg = load_config()
+        self.assertEqual(cfg["user_name"], "مبین رضایی")
+        self.assertEqual(cfg["last_seen_version"], "1.1.0")
+        status, data = self.request("/api/settings", "POST", {"user_name": ""})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["settings"]["user_name"], "")
+        status, data = self.request("/api/settings/reset", "POST", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["settings"]["user_name"], "")
+        self.assertEqual(data["settings"]["last_seen_version"], "")
 
     def test_requesty_provider_settings(self):
         status, data = self.request("/api/settings", "POST", {"provider": "requesty"})
@@ -1194,12 +1557,12 @@ class ServerTests(TempDataMixin, unittest.TestCase):
 
         # Wipe data then restore from the backup.
         self.request("/api/data/clear", "POST", {"sources": True, "cards": True, "sessions": True, "all": True})
-        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 0, "cards": 0, "sessions": 0})
+        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 0, "cards": 0, "sessions": 0, "notes": 0})
         status, data = self.request("/api/backup/restore", "POST", {
             "filename": "backup.zip", "content_base64": base64.b64encode(backup_bytes).decode("ascii"),
         })
         self.assertEqual(status, 200)
-        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 1, "cards": 1, "sessions": 1})
+        self.assertEqual(self.request("/api/data/stats")[1]["stats"], {"sources": 1, "cards": 1, "sessions": 1, "notes": 0})
         self.assertEqual(len(self.request("/api/sources")[1]["sources"]), 1)
         restored = self.request(f"/api/sources/{src_data['source']['id']}")[1]["source"]
         self.assertIn("یکتا", restored["pages"][0]["text"])
@@ -1648,6 +2011,9 @@ class TtsTests(TempDataMixin, unittest.TestCase):
         self.assertEqual(split_edge_spans("   "), [])
         spans3 = split_edge_spans("مدل gpt-4o-mini را با DNA/RNA بسنج.")
         self.assertEqual([(k, v) for k, v in spans3 if k == "en"], [("en", "gpt-4o-mini"), ("en", "DNA/RNA")])
+        spans4 = split_edge_spans("کِی از at استفاده می‌کنیم و کِی از on؟")
+        self.assertTrue(all(any(ch.isalnum() for ch in v) for _, v in spans4))
+        self.assertEqual(spans4[-1], ("en", "on"))
         # Gender matching: Dilara (female) -> Ava, Farid (male) -> Andrew.
         self.assertEqual(edge_english_voice_for("fa-IR-DilaraNeural"), "en-US-AvaMultilingualNeural")
         self.assertEqual(edge_english_voice_for("fa-IR-FaridNeural"), "en-US-AndrewMultilingualNeural")

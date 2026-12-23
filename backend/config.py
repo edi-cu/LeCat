@@ -10,7 +10,11 @@ import sys
 from pathlib import Path
 
 APP_NAME = "LeCat"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
+# Release builds use the normal LeCat data folder shared across installed versions.
+IS_TEST_BUILD = False
+APP_DATA_NAME = f"{APP_NAME}-Test-{APP_VERSION}" if IS_TEST_BUILD else APP_NAME
+APP_DISPLAY_NAME = f"{APP_NAME} {APP_VERSION} — نسخه آزمایشی" if IS_TEST_BUILD else APP_NAME
 DEFAULT_MODEL = "gemini-2.5-flash"
 SUGGESTED_MODELS = []  # kept for backward compatibility; models are discovered from the API
 PROVIDERS = ("gemini", "openai", "openrouter", "anthropic", "deepseek", "groq", "xai", "mistral", "requesty", "tokenrouter", "freepi", "megaseek", "ollama")
@@ -27,7 +31,7 @@ PROVIDER_DEFAULT_MODELS = {
     "tokenrouter": "deepseek/deepseek-v4.1-flash-1214-free",
     "freepi": "deepseek-v4.1-flash",
     "megaseek": "deepseek-v4.1-flash",
-    "ollama": "llama3.1",
+    "ollama": "",
 }
 PROVIDER_BASE_URLS = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
@@ -116,12 +120,12 @@ def data_dir() -> Path:
         home = Path.home()
         if system == "Windows":
             root = os.environ.get("APPDATA") or str(home / "AppData" / "Roaming")
-            base = Path(root) / APP_NAME
+            base = Path(root) / APP_DATA_NAME
         elif system == "Darwin":
-            base = home / "Library" / "Application Support" / APP_NAME
+            base = home / "Library" / "Application Support" / APP_DATA_NAME
         else:
             xdg = os.environ.get("XDG_DATA_HOME")
-            base = (Path(xdg) if xdg else home / ".local" / "share") / APP_NAME
+            base = (Path(xdg) if xdg else home / ".local" / "share") / APP_DATA_NAME
     for sub in ("", "uploads", "outputs"):
         p = base / sub if sub else base
         p.mkdir(parents=True, exist_ok=True)
@@ -160,6 +164,8 @@ def load_config() -> dict:
         "daily_greeting_enabled": True,
         "daily_greeting_date": "",
         "welcome_ack": False,
+        "user_name": "",
+        "last_seen_version": "",
         "gamma_api_key": "",
     }
     try:
@@ -240,6 +246,8 @@ def load_config() -> dict:
     greeting_date = str(cfg.get("daily_greeting_date") or "").strip()
     cfg["daily_greeting_date"] = greeting_date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", greeting_date) else ""
     cfg["welcome_ack"] = bool(cfg.get("welcome_ack"))
+    cfg["user_name"] = " ".join(str(cfg.get("user_name") or "").split())[:40]
+    cfg["last_seen_version"] = str(cfg.get("last_seen_version") or "").strip()[:32]
     cfg["gamma_api_key"] = str(cfg.get("gamma_api_key") or "").strip()
     return cfg
 
@@ -307,6 +315,8 @@ def save_config(cfg: dict) -> None:
         "daily_greeting_enabled": bool(cfg.get("daily_greeting_enabled", True)),
         "daily_greeting_date": str(cfg.get("daily_greeting_date") or "").strip(),
         "welcome_ack": bool(cfg.get("welcome_ack")),
+        "user_name": " ".join(str(cfg.get("user_name") or "").split())[:40],
+        "last_seen_version": str(cfg.get("last_seen_version") or "").strip()[:32],
         "gamma_api_key": str(cfg.get("gamma_api_key") or "").strip(),
     }
     tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -334,6 +344,7 @@ OUTPUT_CATEGORIES = {
     "translation": "ترجمه",
     "study_guide": "کمک‌آموزشی",
     "presentation": "پاورپوینت‌ها",
+    "podcast": "پادکست‌ها",
     "plan": "برنامه مطالعه",
     "other": "سایر",
 }

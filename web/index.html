@@ -53,6 +53,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5Z"/><path d="M6 11.5V16c3 2 9 2 12 0v-4.5"/><path d="M22 9v6"/></svg>
           <span>کمک آموزشی</span>
         </button>
+        <button class="nav-item" data-view="notebook">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+          <span>دفترچه یادداشت</span>
+        </button>
         <button class="nav-item" data-view="progress">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-7"/></svg>
           <span>پیشرفت من</span>
@@ -68,7 +72,8 @@
           <img src="/assets/logo-128.png" alt="">
           <p>هر کتاب یک ماجراجویی است؛ با LeCat قدم‌به‌قدم کشفش کن.</p>
         </div>
-        <div class="version">LeCat v1.0.0</div>
+        <div class="version" id="sidebar-version">LeCat v1.1.0</div>
+        <div class="test-build-badge" id="test-build-badge" hidden>نسخه آزمایشی</div>
       </div>
     </aside>
 
@@ -289,12 +294,21 @@
         <div class="panel" id="quiz-setup">
           <div class="panel-head">
             <h2>آزمون منبع‌محور بساز</h2>
-            <p>منابع مورد نظرت را انتخاب کن تا LeCat سوالات چندگزینه‌ای از مفاهیم اصلی بسازد.</p>
+            <p>منابع مورد نظرت را انتخاب کن تا LeCat سوالات چندگزینه‌ای، ترکیبی یا مرور فعال از مفاهیم اصلی بسازد.</p>
           </div>
           <div class="field">
             <label for="quiz-sources">منبع</label>
             <select id="quiz-sources" class="select"></select>
             <small class="muted">یک منبع را انتخاب کن تا سوالات از همان منبع ساخته شوند.</small>
+          </div>
+          <div class="field">
+            <label for="quiz-mode">نوع آزمون</label>
+            <select id="quiz-mode" class="select">
+              <option value="mcq" selected>چهارگزینه‌ای (کلاسیک)</option>
+              <option value="mixed">ترکیبی: چهارگزینه‌ای، درست/غلط، جای خالی، کوتاه‌پاسخ و تشریحی</option>
+              <option value="recall">از خودم بپرس: پاسخ کوتاه و تشریحی با تصحیح هوشمند</option>
+            </select>
+            <small class="muted">در حالت‌های ترکیبی و «از خودم بپرس»، پاسخ‌های باز با هوش مصنوعی تصحیح و بازخورد داده می‌شوند.</small>
           </div>
           <div class="field-row">
             <div class="field">
@@ -446,6 +460,7 @@
               <strong id="st-result-title"></strong>
               <div class="st-result-actions">
                 <button class="btn btn-soft btn-sm" id="st-save-btn" type="button">ذخیره خروجی</button>
+                <button class="btn btn-soft btn-sm" id="st-note-btn" type="button">📝 یادداشت</button>
                 <button class="btn btn-ghost btn-sm" id="st-clear-btn" type="button">بستن</button>
               </div>
             </div>
@@ -470,11 +485,13 @@
           <div class="section-head-actions">
             <button class="btn btn-ghost btn-sm" type="button" data-open-output="study_guide">📂 پوشه کمک‌آموزشی</button>
             <button class="btn btn-ghost btn-sm" type="button" data-open-output="presentation">📂 پوشه پاورپوینت‌ها</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-open-output="podcast">📂 پوشه پادکست‌ها</button>
           </div>
         </div>
         <div class="view-tabs" id="study-guide-tabs">
           <button type="button" class="view-tab active" data-sg-tab="guide">📘 کمک آموزشی</button>
           <button type="button" class="view-tab" data-sg-tab="presentation">📊 پاورپوینت</button>
+          <button type="button" class="view-tab" data-sg-tab="podcast">🎧 پادکست درسی</button>
         </div>
 
         <div id="study-guide-panel">
@@ -497,6 +514,7 @@
               <strong id="sg-result-title"></strong>
               <div class="st-result-actions">
                 <button class="btn btn-soft btn-sm" id="sg-save-btn" type="button">ذخیره خروجی</button>
+                <button class="btn btn-soft btn-sm" id="sg-note-btn" type="button">📝 یادداشت</button>
                 <button class="btn btn-ghost btn-sm" id="sg-clear-btn" type="button">بستن</button>
               </div>
             </div>
@@ -584,6 +602,119 @@
               <button class="btn btn-ghost btn-sm history-toggle" id="pres-history-toggle" type="button">بستن لیست</button>
             </div>
             <div id="pres-history-list" class="studio-history-list"></div>
+          </div>
+        </div>
+
+        <div id="podcast-panel" hidden>
+          <div id="podcast-setup-view">
+            <div class="panel content-studio">
+              <div class="panel-head">
+                <h2>پادکست درسی از منبع</h2>
+                <p>منبع را انتخاب کن تا LeCat یک گفتگوی دو نفره صوتی کوتاه برای مرور آن بسازد.</p>
+              </div>
+              <div class="field">
+                <label for="podcast-source">منبع</label>
+                <select id="podcast-source" class="select"></select>
+              </div>
+              <div class="field">
+                <label for="podcast-instruction">توضیح یا تمرکز خاص (اختیاری)</label>
+                <input id="podcast-instruction" class="input" placeholder="مثلاً: مرور سریع فصل ۲ برای امتحان">
+              </div>
+              <div class="button-row">
+                <button class="btn btn-primary" id="podcast-generate-btn" type="button">ساخت پادکست</button>
+              </div>
+            </div>
+            <div class="panel studio-history-panel" id="podcast-history-section">
+              <div class="studio-history-head">
+                <strong>تاریخچه پادکست‌ها</strong>
+                <span class="muted" id="podcast-history-count"></span>
+                <button class="btn btn-ghost btn-sm history-toggle" id="podcast-history-toggle" type="button">بستن لیست</button>
+              </div>
+              <div id="podcast-history-list" class="studio-history-list"></div>
+            </div>
+          </div>
+
+          <div id="podcast-play-view" hidden>
+            <div class="panel podcast-stage">
+              <div class="podcast-stage-head">
+                <div class="podcast-stage-title">
+                  <strong id="podcast-title"></strong>
+                  <div class="muted" id="podcast-progress-text"></div>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="podcast-back-btn" type="button">خروج از پادکست</button>
+              </div>
+              <div class="podcast-host-strip" id="podcast-host-strip"></div>
+              <div class="podcast-chat" id="podcast-chat">
+                <div class="podcast-empty" id="podcast-empty">🎙️ گفتگو آماده‌ی پخش است؛ دکمه‌ی «پخش» را بزن تا پیام‌ها یکی‌یکی خوانده شوند.</div>
+                <div class="podcast-msgs" id="podcast-lines"></div>
+              </div>
+              <div class="podcast-controls podcast-stage-controls">
+                <button class="btn btn-primary btn-sm" id="podcast-play-btn" type="button">▶ پخش</button>
+                <button class="btn btn-ghost btn-sm" id="podcast-stop-btn" type="button" disabled>⏸ توقف مکالمه</button>
+                <button class="btn btn-soft btn-sm" id="podcast-restart-btn" type="button">از اول</button>
+                <label class="podcast-speed-label" for="podcast-speed">سرعت</label>
+                <select id="podcast-speed" class="select podcast-speed-select">
+                  <option value="0.85">۰.۸۵ برابر</option>
+                  <option value="1" selected>۱ برابر</option>
+                  <option value="1.2">۱.۲ برابر</option>
+                  <option value="1.5">۱.۵ برابر</option>
+                </select>
+                <span class="podcast-controls-spacer"></span>
+                <button class="btn btn-soft btn-sm" id="podcast-export-btn" type="button">💾 ذخیره خروجی (MP3)</button>
+                <button class="btn btn-ghost btn-sm" id="podcast-open-folder-btn" type="button" hidden>📂 نمایش پوشه فایل</button>
+              </div>
+              <div class="podcast-end" id="podcast-end">
+                <button class="btn btn-primary" id="podcast-finish-btn" type="button" hidden>پایان</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== NOTEBOOK ==================== -->
+      <section class="view" id="view-notebook">
+        <div class="section-head">
+          <h2>دفترچه یادداشت من</h2>
+          <div class="section-head-actions">
+            <span class="muted" id="notes-count"></span>
+            <button class="btn btn-primary btn-sm" id="new-note-btn" type="button">+ یادداشت جدید</button>
+          </div>
+        </div>
+        <div class="notebook-layout">
+          <div class="panel notebook-list-panel">
+            <div class="field" style="margin-bottom:10px">
+              <input id="notes-search-input" class="input" placeholder="جستجو در عنوان، متن، برچسب یا منبع…" autocomplete="off">
+            </div>
+            <div id="notes-list" class="notes-list"></div>
+          </div>
+          <div class="panel notebook-editor-panel" id="note-editor-panel">
+            <div class="panel-head">
+              <h2 id="note-editor-heading">یادداشت جدید</h2>
+            </div>
+            <input type="hidden" id="note-id-input">
+            <div class="field">
+              <label for="note-title-input">عنوان</label>
+              <input id="note-title-input" class="input" placeholder="عنوان یادداشت را بنویس…">
+            </div>
+            <div class="field-row">
+              <div class="field grow">
+                <label for="note-source-select">منبع مرتبط (اختیاری)</label>
+                <select id="note-source-select" class="select"></select>
+              </div>
+              <div class="field grow">
+                <label for="note-tags-input">برچسب‌ها (با ویرگول جدا کن)</label>
+                <input id="note-tags-input" class="input" placeholder="مثلاً: فصل اول، مرور، امتحان">
+              </div>
+            </div>
+            <div class="field">
+              <label for="note-content-input">متن یادداشت</label>
+              <textarea id="note-content-input" class="input notebook-content" rows="12" placeholder="یادداشتت را اینجا بنویس…"></textarea>
+            </div>
+            <div class="button-row">
+              <button class="btn btn-primary" id="save-note-btn" type="button">ذخیره یادداشت</button>
+              <button class="btn btn-soft" id="new-note-inline-btn" type="button">یادداشت جدید</button>
+              <button class="btn btn-danger-soft" id="delete-note-btn" type="button" hidden>حذف یادداشت</button>
+            </div>
           </div>
         </div>
       </section>
@@ -711,7 +842,7 @@
                   <label for="ollama-model-input">مدل محلی (لیست خودکار از Ollama)</label>
                   <div class="input-group">
                     <select id="ollama-model-input" class="select ltr"></select>
-                    <button class="btn btn-soft btn-sm" id="fetch-ollama-models-btn" type="button">دریافت مدل‌های Ollama</button>
+                    <button class="btn btn-soft btn-sm" id="fetch-ollama-models-btn" type="button">بروزرسانی مدل‌ها</button>
                   </div>
                   <small class="muted" id="ollama-models-hint">مدل‌های نصب‌شده روی Ollama را دریافت کن.</small>
                 </div>
@@ -755,7 +886,15 @@
             <div class="panel settings-appearance">
               <div class="panel-head">
                 <h2>ظاهر برنامه</h2>
-                <p>اندازه نمایش متن در بخش‌های مختلف برنامه</p>
+                <p>نام و اندازه نمایش متن در بخش‌های مختلف برنامه</p>
+              </div>
+              <div class="field">
+                <label for="user-name-input">نام شما</label>
+                <div class="input-group">
+                  <input id="user-name-input" class="input" maxlength="40" placeholder="مثلاً: مبین" autocomplete="off">
+                  <button class="btn btn-primary btn-sm" id="save-user-name-btn" type="button">ذخیره نام</button>
+                </div>
+                <small class="muted">در خوش‌آمد روزانه و کنار پیام‌هایت در گفتگو نمایش داده می‌شود.</small>
               </div>
               <div class="field" style="margin-bottom:0">
                 <label for="font-size-select">اندازه متن برنامه</label>
@@ -782,7 +921,7 @@
                 </div>
               </div>
               <ul class="info-list">
-                <li><span>نسخه</span><span id="about-version">1.0.0</span></li>
+                <li><span>نسخه</span><span id="about-version">1.1.0</span></li>
                 <li><span>محل داده‌ها</span><span class="ltr path" id="about-data-dir">—</span></li>
                 <li><span>محل خروجی‌ها</span><span class="ltr path" id="about-output-dir">—</span></li>
               </ul>

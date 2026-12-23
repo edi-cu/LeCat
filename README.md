@@ -6,9 +6,9 @@
 
 **یاد بگیر، باهوش بمان.**
 
-دستیار مطالعه‌ی فارسی، منبع‌محور و دسکتاپ — کتاب‌ها و جزوه‌هایت را به گفتگو، خلاصه، فلش‌کارت، آزمون و ارائه تبدیل می‌کند.
+دستیار مطالعه‌ی فارسی، منبع‌محور و دسکتاپ — کتاب‌ها و جزوه‌هایت را به گفتگو، خلاصه، فلش‌کارت، آزمون، پادکست و ارائه تبدیل می‌کند.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
+[![Version](https://img.shields.io/badge/version-1.1.0-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/edi-cu/LeCat/releases)
 [![Offline TTS](https://img.shields.io/badge/Offline_TTS-tiny--ava-35a06b?style=for-the-badge)](https://github.com/edi-cu/LeCat)
@@ -20,7 +20,7 @@
 
 <div dir="rtl" align="right">
 <h2 dir="rtl">&rlm;✨ LeCat چیست؟</h2>
-<p dir="rtl">&rlm;<strong>LeCat</strong> یک برنامه‌ی دسکتاپ محلی برای مطالعه‌ی هوشمند است. منابع درسی‌ات را اضافه می‌کنی و LeCat از همان‌ها برایت سوال می‌پرسد، خلاصه و ترجمه می‌سازد، فلش‌کارت و آزمون می‌دهد و حتی پاورپوینت آماده می‌کند.</p>
+<p dir="rtl">&rlm;<strong>LeCat</strong> یک برنامه‌ی دسکتاپ محلی برای مطالعه‌ی هوشمند است. منابع درسی‌ات را اضافه می‌کنی و LeCat از همان‌ها برایت سوال می‌پرسد، خلاصه و ترجمه می‌سازد، فلش‌کارت و آزمون می‌دهد، پادکست می‌سازد و حتی پاورپوینت آماده می‌کند.</p>
 <p dir="rtl">رابط کاربری کاملاً فارسی است؛ با تم روشن و تاریک، صدای فارسی و حریم خصوصی کامل — داده‌ها و کلیدهای سرویس‌ها فقط روی سیستم خودت می‌مانند.</p>
 </div>
 
@@ -40,7 +40,7 @@
 </tr>
 <tr>
 <td align="right">💬 <strong>گفتگوی تدریسی</strong></td>
-<td align="right">از روی منابع انتخابی مرحله‌به‌مرحله جواب می‌دهد، سوال می‌پرسد و گفتگو را خلاصه می‌کند</td>
+<td align="right">از روی منابع انتخابی مرحله‌به‌مرحله جواب می‌دهد، سوال می‌پرسد، به منبع استناد می‌دهد و گفتگو را خلاصه می‌کند</td>
 </tr>
 <tr>
 <td align="right">✍️ <strong>خلاصه و ترجمه</strong></td>
@@ -52,19 +52,35 @@
 </tr>
 <tr>
 <td align="right">🧠 <strong>آزمون و سنجش</strong></td>
-<td align="right">آزمون زمان‌دار با تصحیح آنی، توضیح پاسخ، تاریخچه و بانک سوالات غلط</td>
+<td align="right">آزمون چهارگزینه‌ای، ترکیبی (چهارگزینه‌ای، درست/غلط، جای خالی، کوتاه‌پاسخ، تشریحی) و حالت «از خودم بپرس» با تصحیح هوشمند پاسخ‌های باز، کارنامه و بانک سوالات غلط</td>
 </tr>
 <tr>
 <td align="right">📊 <strong>کمک‌آموزشی و ارائه</strong></td>
 <td align="right">ساخت جزوه‌ی کامل و پاورپوینت، با امکان ساخت خودکار ارائه با Gamma.app</td>
 </tr>
 <tr>
-<td align="right">🎧 <strong>خواندن با صدا</strong></td>
+<td align="right">🎧 <strong>پادکست درسی</strong></td>
+<td align="right">ساخت پادکست دو نفره از منبع با دو صدای فارسی طبیعی، پخش گفتگومحور با عکس پروفایل، تاریخچه و خروجی MP3</td>
+</tr>
+<tr>
+<td align="right">📝 <strong>دفترچه یادداشت</strong></td>
+<td align="right">ساخت، ویرایش، حذف، جستجو و برچسب‌گذاری یادداشت با امکان اتصال به منبع</td>
+</tr>
+<tr>
+<td align="right">👤 <strong>شخصی‌سازی با نام</strong></td>
+<td align="right">پرسیدن نام در اولین اجرا، خطاب با نام در خوش‌آمد روزانه و نمایش نام کنار پیام‌ها در گفتگو؛ قابل تغییر در تنظیمات</td>
+</tr>
+<tr>
+<td align="right">🔄 <strong>تغییرات نسخه</strong></td>
+<td align="right">نمایش یک‌باره‌ی تغییرات هر نسخه بعد از آپدیت</td>
+</tr>
+<tr>
+<td align="right">🔊 <strong>خواندن با صدا</strong></td>
 <td align="right">صدای طبیعی آنلاین، صدای کاملاً آفلاین tiny-ava و صدای هوش مصنوعی</td>
 </tr>
 <tr>
 <td align="right">🔌 <strong>سرویس‌دهنده‌ی دلخواه</strong></td>
-<td align="right">۱۳ سرویس‌دهنده آنلاین و Ollama محلی؛ دریافت خودکار مدل‌ها و کلید جدا برای هر کدام</td>
+<td align="right">۱۳ سرویس‌دهنده آنلاین و Ollama محلی با لیست داینامیک مدل‌ها؛ دریافت خودکار مدل‌ها و کلید جدا برای هر کدام</td>
 </tr>
 <tr>
 <td align="right">🗓️ <strong>برنامه‌ی مطالعه</strong></td>
@@ -184,5 +200,5 @@ build.py      ساخت فایل اجرایی
 ---
 
 <div align="center" dir="rtl">
-<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.0.0</sub>
+<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.1.0</sub>
 </div>

@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS messages (
     session_id INTEGER NOT NULL,
     role TEXT NOT NULL,
     content TEXT NOT NULL,
+    citations TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
 );
@@ -96,6 +97,8 @@ CREATE TABLE IF NOT EXISTS wrong_questions (
     question TEXT NOT NULL UNIQUE,
     options TEXT NOT NULL,
     answer_index INTEGER NOT NULL,
+    answer_text TEXT NOT NULL DEFAULT '',
+    qtype TEXT NOT NULL DEFAULT 'mcq',
     explanation TEXT NOT NULL DEFAULT '',
     times_wrong INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
@@ -120,6 +123,18 @@ CREATE TABLE IF NOT EXISTS studio_results (
     meta TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '',
+    source_id INTEGER,
+    source_title TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE SET NULL
+);
 """
 
 
@@ -143,6 +158,14 @@ class Database:
                 conn.execute("ALTER TABLE quiz_results ADD COLUMN details TEXT NOT NULL DEFAULT '[]'")
             if "source_title" not in quiz_cols:
                 conn.execute("ALTER TABLE quiz_results ADD COLUMN source_title TEXT NOT NULL DEFAULT ''")
+            msg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)").fetchall()}
+            if "citations" not in msg_cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN citations TEXT NOT NULL DEFAULT '[]'")
+            wq_cols = {r["name"] for r in conn.execute("PRAGMA table_info(wrong_questions)").fetchall()}
+            if "answer_text" not in wq_cols:
+                conn.execute("ALTER TABLE wrong_questions ADD COLUMN answer_text TEXT NOT NULL DEFAULT ''")
+            if "qtype" not in wq_cols:
+                conn.execute("ALTER TABLE wrong_questions ADD COLUMN qtype TEXT NOT NULL DEFAULT 'mcq'")
 
     @contextmanager
     def _connect(self):
@@ -304,21 +327,32 @@ class Database:
     def get_messages(self, session_id: int) -> list[dict]:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, role, content, created_at FROM messages WHERE session_id = ? ORDER BY id",
+                "SELECT id, role, content, citations, created_at FROM messages WHERE session_id = ? ORDER BY id",
                 (session_id,),
             ).fetchall()
-            return [dict(r) for r in rows]
+            result = []
+            for row in rows:
+                item = dict(row)
+                try:
+                    cits = json.loads(item.get("citations") or "[]")
+                    item["citations"] = cits if isinstance(cits, list) else []
+                except Exception:
+                    item["citations"] = []
+                result.append(item)
+            return result
 
-    def add_message(self, session_id: int, role: str, content: str) -> dict:
+    def add_message(self, session_id: int, role: str, content: str,
+                    citations: list[dict] | None = None) -> dict:
         ts = now_iso()
+        cits = citations if isinstance(citations, list) else []
         with self._lock, self._connect() as conn:
             cur = conn.execute(
-                "INSERT INTO messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                (session_id, role, content, ts),
+                "INSERT INTO messages (session_id, role, content, citations, created_at) VALUES (?, ?, ?, ?, ?)",
+                (session_id, role, content, json.dumps(cits, ensure_ascii=False), ts),
             )
             conn.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (ts, session_id))
             return {"id": cur.lastrowid, "session_id": session_id, "role": role,
-                    "content": content, "created_at": ts}
+                    "content": content, "citations": cits, "created_at": ts}
 
     def update_session_title(self, session_id: int, title: str) -> None:
         with self._lock, self._connect() as conn:
@@ -414,6 +448,7 @@ class Database:
                 "sources": conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0],
                 "cards": conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0],
                 "sessions": conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0],
+                "notes": conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0],
             }
 
     def clear_sources(self) -> list[str]:
@@ -484,28 +519,42 @@ class Database:
                 question = str(q.get("question") or "").strip()
                 if not question:
                     continue
-                try:
-                    options = q.get("options") or []
-                    answer_index = int(q.get("answer_index"))
-                except (TypeError, ValueError):
-                    continue
-                if not isinstance(options, list) or answer_index < 0 or answer_index >= len(options):
-                    continue
+                qtype = str(q.get("type") or "mcq").strip().lower()
+                if qtype in ("multiple_choice", "true_false", "tf"):
+                    qtype = "mcq" if qtype == "multiple_choice" else "true_false"
+                answer_text = str(q.get("answer_text") or q.get("answer") or "").strip()
+                if qtype == "true_false" and not answer_text:
+                    answer_text = "درست" if int(q.get("answer_index") or 0) == 0 else "غلط"
+                if qtype in ("mcq", "true_false"):
+                    try:
+                        options = q.get("options") or (["درست", "غلط"] if qtype == "true_false" else [])
+                        answer_index = int(q.get("answer_index"))
+                    except (TypeError, ValueError):
+                        continue
+                    if not isinstance(options, list) or answer_index < 0 or answer_index >= len(options):
+                        continue
+                    if not answer_text:
+                        answer_text = str(options[answer_index])
+                else:
+                    if not answer_text:
+                        continue
+                    options = []
+                    answer_index = -1
                 existing = conn.execute(
                     "SELECT id, times_wrong FROM wrong_questions WHERE question = ?", (question,)
                 ).fetchone()
                 if existing:
                     conn.execute(
-                        "UPDATE wrong_questions SET times_wrong = times_wrong + 1, options = ?, answer_index = ?, explanation = ?, updated_at = ? WHERE id = ?",
-                        (json.dumps(options, ensure_ascii=False), answer_index,
+                        "UPDATE wrong_questions SET times_wrong = times_wrong + 1, options = ?, answer_index = ?, answer_text = ?, qtype = ?, explanation = ?, updated_at = ? WHERE id = ?",
+                        (json.dumps(options, ensure_ascii=False), answer_index, answer_text, qtype,
                          str(q.get("explanation") or ""), ts, existing["id"]),
                     )
                 else:
                     conn.execute(
                         """INSERT INTO wrong_questions
-                           (question, options, answer_index, explanation, times_wrong, created_at, updated_at)
-                           VALUES (?, ?, ?, ?, 1, ?, ?)""",
-                        (question, json.dumps(options, ensure_ascii=False), answer_index,
+                           (question, options, answer_index, answer_text, qtype, explanation, times_wrong, created_at, updated_at)
+                           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)""",
+                        (question, json.dumps(options, ensure_ascii=False), answer_index, answer_text, qtype,
                          str(q.get("explanation") or ""), ts, ts),
                     )
             for text in correct_questions or []:
@@ -631,8 +680,8 @@ class Database:
             conn.execute("DELETE FROM exam_plans")
             return count
 
-    # ---------------- saved studio results (summary/translation/study guide/presentation) ----------------
-    STUDIO_KINDS = ("summary", "translation", "study_guide", "presentation")
+    # ---------------- saved studio results (summary/translation/study guide/presentation/podcast) ----------------
+    STUDIO_KINDS = ("summary", "translation", "study_guide", "presentation", "podcast")
 
     def _studio_row(self, row, include_content: bool = False) -> dict:
         try:
@@ -651,6 +700,8 @@ class Database:
             "language": str(meta.get("language") or ""),
             "target_code": str(meta.get("target_code") or ""),
             "slide_count": int(meta.get("slide_count") or 0),
+            "line_count": int(meta.get("line_count") or 0),
+            "speaker_names": [str(n) for n in meta.get("speaker_names") or [] if str(n).strip()],
             "gamma": bool(meta.get("gamma")),
             "engine": str(meta.get("engine") or ""),
         }
@@ -660,6 +711,12 @@ class Database:
                     item["presentation"] = json.loads(row["content"] or "{}")
                 except Exception:
                     item["presentation"] = {}
+            elif row["kind"] == "podcast":
+                try:
+                    podcast = json.loads(row["content"] or "{}")
+                except Exception:
+                    podcast = {}
+                item["podcast"] = podcast if isinstance(podcast, dict) else {}
             else:
                 item["markdown"] = row["content"] or ""
                 item["content"] = row["content"] or ""
@@ -716,4 +773,64 @@ class Database:
             else:
                 count = conn.execute("SELECT COUNT(*) FROM studio_results").fetchone()[0]
                 conn.execute("DELETE FROM studio_results")
+            return count
+
+    # ---------------- notebook / notes ----------------
+    def list_notes(self, query: str = "") -> list[dict]:
+        q = str(query or "").strip().lower()
+        with self._lock, self._connect() as conn:
+            if q:
+                like = f"%{q}%"
+                rows = conn.execute(
+                    """SELECT * FROM notes
+                       WHERE lower(title) LIKE ? OR lower(content) LIKE ? OR lower(tags) LIKE ? OR lower(source_title) LIKE ?
+                       ORDER BY updated_at DESC, id DESC""",
+                    (like, like, like, like),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM notes ORDER BY updated_at DESC, id DESC").fetchall()
+            return [dict(r) for r in rows]
+
+    def get_note(self, note_id: int) -> dict | None:
+        with self._lock, self._connect() as conn:
+            row = conn.execute("SELECT * FROM notes WHERE id = ?", (int(note_id),)).fetchone()
+            return dict(row) if row else None
+
+    def add_note(self, title: str, content: str = "", tags: str = "",
+                 source_id: int | None = None, source_title: str = "") -> dict:
+        ts = now_iso()
+        sid = int(source_id) if source_id else None
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """INSERT INTO notes (title, content, tags, source_id, source_title, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (str(title or "").strip() or "یادداشت", str(content or ""), str(tags or "").strip(),
+                 sid, str(source_title or "").strip(), ts, ts),
+            )
+            row = conn.execute("SELECT * FROM notes WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(row)
+
+    def update_note(self, note_id: int, title: str, content: str, tags: str = "",
+                    source_id: int | None = None, source_title: str = "") -> dict | None:
+        ts = now_iso()
+        sid = int(source_id) if source_id else None
+        with self._lock, self._connect() as conn:
+            conn.execute(
+                """UPDATE notes SET title = ?, content = ?, tags = ?, source_id = ?, source_title = ?, updated_at = ?
+                   WHERE id = ?""",
+                (str(title or "").strip() or "یادداشت", str(content or ""), str(tags or "").strip(),
+                 sid, str(source_title or "").strip(), ts, int(note_id)),
+            )
+            row = conn.execute("SELECT * FROM notes WHERE id = ?", (int(note_id),)).fetchone()
+            return dict(row) if row else None
+
+    def delete_note(self, note_id: int) -> bool:
+        with self._lock, self._connect() as conn:
+            cur = conn.execute("DELETE FROM notes WHERE id = ?", (int(note_id),))
+            return cur.rowcount > 0
+
+    def clear_notes(self) -> int:
+        with self._lock, self._connect() as conn:
+            count = conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0]
+            conn.execute("DELETE FROM notes")
             return count

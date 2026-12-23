@@ -261,3 +261,121 @@ EXAM_PLAN_SCHEMA = {
     },
     "required": ["title", "days"],
 }
+
+QUIZ_MIXED_SYSTEM = """تو یک طراح آزمون آموزشی منبع‌محور هستی.
+از متن منبع داده‌شده یک آزمون ترکیبی بساز که مفاهیم اصلی، جزئیات مهم و توان تحلیل را بسنجد.
+انواع سوال مجاز:
+- mcq: چهارگزینه‌ای با options (چهار گزینه)، answer_index (شماره گزینه درست از صفر) و answer (متن گزینه درست)
+- true_false: درست/غلط با options دقیقاً ["درست", "غلط"] و answer_index (0 برای درست، 1 برای غلط) و answer
+- fill_blank: جای خالی با یک جای خالی مشخص (مثل ____) و answer (پاسخ کوتاه دقیق)
+- short_answer: پاسخ کوتاه با answer (پاسخ نمونه دقیق)
+- essay: تشریحی با answer (پاسخ کامل و کلیدی)
+برای همه سوال‌ها type، question، answer و explanation را بنویس. برای mcq و true_false حتماً options و answer_index هم بیاور.
+پاسخ‌ها فقط بر اساس منبع باشند. توضیح پاسخ کوتاه و روشن باشد. زبان فارسی است مگر اصطلاح تخصصی لاتین.
+خروجی دقیقاً مطابق JSON خواسته‌شده باشد.
+"""
+
+QUIZ_MIXED_USER = """منبع(ها):
+{sources}
+
+درخواست کاربر: {instruction}
+
+دقیقاً {count} سوال ترکیبی بساز و تنوع نوع سوال‌ها را رعایت کن؛ دست‌کم از سه نوع مختلف (مثلاً چهارگزینه‌ای، درست/غلط، جای خالی، کوتاه‌پاسخ، تشریحی) استفاده کن.
+"""
+
+QUIZ_RECALL_SYSTEM = """تو یک معلم مرور فعال هستی.
+از متن منبع داده‌شده سوال‌های تشریحی و پاسخ‌کوتاه بساز تا کاربر از خودش بپرسد و یادگیری‌اش را فعالانه بسنجد.
+فقط از انواع fill_blank، short_answer و essay استفاده کن (بدون چهارگزینه‌ای).
+برای هر سوال type، question، answer (پاسخ نمونه دقیق و کامل) و explanation (نکته کلیدی ارزیابی) را بنویس.
+سوال‌ها باید کوتاه، روشن و قابل پاسخ‌گویی بدون نگاه‌کردن به منبع باشند و پاسخ‌ها فقط بر اساس منبع باشند.
+زبان فارسی است مگر اصطلاح تخصصی لاتین. خروجی دقیقاً مطابق JSON خواسته‌شده باشد.
+"""
+
+QUIZ_RECALL_USER = """منبع(ها):
+{sources}
+
+درخواست کاربر: {instruction}
+
+دقیقاً {count} سوال برای حالت «از خودم بپرس» بساز؛ ترکیبی از جای خالی، پاسخ کوتاه و تشریحی.
+"""
+
+QUIZ_MIXED_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "title": {"type": "STRING"},
+        "questions": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "type": {"type": "STRING"},
+                    "question": {"type": "STRING"},
+                    "options": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "answer_index": {"type": "INTEGER"},
+                    "answer": {"type": "STRING"},
+                    "explanation": {"type": "STRING"},
+                },
+                "required": ["type", "question", "answer", "explanation"],
+            },
+        },
+    },
+    "required": ["title", "questions"],
+}
+
+GRADE_ANSWER_SYSTEM = """تو یک ارزیاب آموزشی منصف و دقیق هستی.
+پاسخ کوتاه یا تشریحی کاربر را با پاسخ مرجع مقایسه کن.
+اگر مفهوم اصلی درست است حتی با عبارت‌بندی متفاوت، آن را درست حساب کن.
+اگر ناقص است، مشخص کن چه نکته‌ای جا افتاده و پاسخ درست را کوتاه توضیح بده.
+خروجی دقیقاً JSON با فیلدهای correct (true/false)، score (عدد ۰ تا ۱۰۰) و feedback (بازخورد فارسی کوتاه) باشد.
+"""
+
+GRADE_ANSWER_USER = """سوال: {question}
+نوع سوال: {qtype}
+پاسخ مرجع: {reference}
+توضیح: {explanation}
+پاسخ کاربر: {user_answer}
+"""
+
+GRADE_ANSWER_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "correct": {"type": "BOOLEAN"},
+        "score": {"type": "INTEGER"},
+        "feedback": {"type": "STRING"},
+    },
+    "required": ["correct", "score", "feedback"],
+}
+
+PODCAST_SYSTEM = """تو یک تهیه‌کننده پادکست آموزشی فارسی هستی.
+از متن منبع داده‌شده یک گفتگوی صوتی دو نفره کوتاه و جذاب بین دو مجری بساز: مجری A و مجری B.
+مجری A موضوع را باز می‌کند و سوال می‌پرسد و مجری B توضیح می‌دهد و هر دو با مثال‌های ساده جمع‌بندی می‌کنند.
+زبان باید محاوره‌ای، روان و قابل خواندن با صدای بلند باشد؛ از ایموجی، Markdown و علامت‌های پیچیده استفاده نکن.
+هر خط باید یک یا دو جمله کوتاه باشد و speaker آن A یا B باشد.
+تعداد خطوط بین ۸ تا ۱۶ خط باشد. مطالب فقط بر اساس منبع باشد.
+خروجی دقیقاً JSON با title و lines باشد.
+"""
+
+PODCAST_USER = """منبع(ها):
+{sources}
+
+درخواست کاربر: {instruction}
+"""
+
+PODCAST_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "title": {"type": "STRING"},
+        "lines": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "speaker": {"type": "STRING"},
+                    "text": {"type": "STRING"},
+                },
+                "required": ["speaker", "text"],
+            },
+        },
+    },
+    "required": ["title", "lines"],
+}

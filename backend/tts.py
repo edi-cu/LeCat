@@ -17,6 +17,7 @@ import asyncio
 import hashlib
 import io
 import json
+import random
 import re
 import shutil
 import threading
@@ -48,6 +49,14 @@ EDGE_FA_VOICE_GENDER = {
     "fa-IR-DilaraNeural": "Female",
     "fa-IR-FaridNeural": "Male",
 }
+PODCAST_FEMALE_NAMES = [
+    "آوا", "دلارا", "سارا", "نیلوفر", "مهسا", "باران", "الناز", "ترانه",
+    "نازنین", "شبنم", "هانا", "یاسمن", "مهتاب", "شیوا", "ندا", "رویا",
+]
+PODCAST_MALE_NAMES = [
+    "کاوه", "فرید", "آرش", "بهرام", "سامان", "نوید", "پویا", "کیان",
+    "رهام", "بردیا", "آریا", "امیر", "سهیل", "پرهام", "مانی", "رادین",
+]
 
 TINYAVA_VOICES = [
     {"id": "parisa", "label": "پریسا (زن، فارسی)"},
@@ -335,6 +344,35 @@ def edge_english_voice_for(voice: str) -> str:
     return EDGE_EN_VOICE_BY_GENDER.get(gender, EDGE_EN_VOICE_BY_GENDER["Female"])
 
 
+def podcast_voice_pair(selected_voice: str = "") -> dict:
+    """Pick a Persian female/male Edge-TTS voice pair based on the selected voice."""
+    selected = str(selected_voice or "").strip()
+    female_default = "fa-IR-DilaraNeural"
+    male_default = "fa-IR-FaridNeural"
+    if selected.startswith("fa-IR-"):
+        if edge_voice_gender(selected) == "Male":
+            return {"female": female_default, "male": selected}
+        return {"female": selected, "male": male_default}
+    return {"female": female_default, "male": male_default}
+
+
+def podcast_speakers(selected_voice: str = "", rng=None) -> dict:
+    """Return two podcast hosts with varied Persian names and gender-matched voices."""
+    chooser = rng or random
+    pair = podcast_voice_pair(selected_voice)
+    female_name = chooser.choice(PODCAST_FEMALE_NAMES)
+    male_name = chooser.choice(PODCAST_MALE_NAMES)
+    return {
+        "A": {"name": female_name, "voice": pair["female"], "gender": "Female", "cls": "speaker-a"},
+        "B": {"name": male_name, "voice": pair["male"], "gender": "Male", "cls": "speaker-b"},
+    }
+
+
+def podcast_line_speech(speaker_name: str, text: str) -> str:
+    """Spoken form of a podcast line (speaker names stay visual only, not spoken)."""
+    return str(text or "").strip()
+
+
 _PERSIAN_LETTER_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
 _LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
 _LATIN_CHUNK_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9'’+\-./#&_]*")
@@ -395,7 +433,8 @@ def split_edge_spans(text: str) -> list[tuple[str, str]]:
     cleaned: list[tuple[str, str]] = []
     for kind, chunk in spans:
         trimmed = chunk.strip()
-        if trimmed:
+        # Edge-TTS returns no audio for punctuation-only spans (e.g. a lone "؟").
+        if trimmed and any(ch.isalnum() for ch in trimmed):
             cleaned.append((kind, trimmed))
     return cleaned
 

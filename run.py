@@ -14,7 +14,7 @@ import webbrowser
 from pathlib import Path
 
 from backend.app import make_server
-from backend.config import APP_NAME, APP_VERSION, app_root, data_dir, load_config, save_config
+from backend.config import APP_DISPLAY_NAME, APP_NAME, APP_VERSION, app_root, data_dir, load_config, save_config
 
 
 def _safe_print(text: str) -> None:
@@ -130,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
 
             x, y, width, height = _window_geometry()
             window = webview.create_window(
-                APP_NAME,
+                APP_DISPLAY_NAME,
                 url,
                 width=width,
                 height=height,
