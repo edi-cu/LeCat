@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LeCat — دستیار مطالعه</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('lecat_theme');
+      if (savedTheme === 'dark' || (savedTheme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app-root">
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="/assets/logo.png" alt="LeCat" class="brand-logo">
+        <div class="brand-text">
+          <strong>LeCat</strong>
+          <span>یاد بگیر، باهوش بمان</span>
+        </div>
+      </div>
+
+      <nav class="nav" id="main-nav">
+        <button class="nav-item active" data-view="chat">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H6l-4 2 1.5-4.5A8 8 0 1 1 21 12Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg>
+          <span>گفتگو با LeCat</span>
+        </button>
+        <button class="nav-item" data-view="library">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/><path d="M8 8h8M8 12h5"/></svg>
+          <span>کتابخانه و منابع</span>
+        </button>
+        <button class="nav-item" data-view="cards">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/><path d="M7 11h6M7 15h4"/></svg>
+          <span>فلش‌کارت‌ها</span>
+          <span class="nav-badge" id="due-badge" hidden>0</span>
+        </button>
+        <button class="nav-item" data-view="quiz">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.8-5.2"/></svg>
+          <span>آزمون و سنجش</span>
+        </button>
+        <button class="nav-item" data-view="summary-translate">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h9M8.5 3v2M5.5 5c.6 3 2.8 5.4 5.5 6.5M11 5c-.5 2.8-2.8 5.5-6.5 8"/><path d="m14.5 19 2.8-7 2.7 7M15.6 16.5h3.6"/></svg>
+          <span>خلاصه و ترجمه</span>
+        </button>
+        <button class="nav-item" data-view="study-guide">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5Z"/><path d="M6 11.5V16c3 2 9 2 12 0v-4.5"/><path d="M22 9v6"/></svg>
+          <span>کمک آموزشی</span>
+        </button>
+        <button class="nav-item" data-view="progress">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-7"/></svg>
+          <span>پیشرفت من</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.14.37.4.7.74.9.3.2.66.3 1.02.3H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.8Z"/></svg>
+          <span>تنظیمات</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="logo-quote">
+          <img src="/assets/logo-128.png" alt="">
+          <p>هر کتاب یک ماجراجویی است؛ با LeCat قدم‌به‌قدم کشفش کن.</p>
+        </div>
+        <div class="version">LeCat v1.0.0</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="page-title">گفتگو با LeCat</h1>
+          <p id="page-subtitle">دستیار مطالعه منبع‌محور شما</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="chip-btn" id="search-btn" title="جستجوی سراسری">
+            <svg viewBox="0 0 24 24" style="width:15px;height:15px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>جستجو</span>
+          </button>
+          <button class="chip-btn" id="pomodoro-btn" title="تایمر پومودورو">
+            <span>🍅</span><span id="pomodoro-label">۲۵:۰۰</span>
+          </button>
+          <button class="chip-btn theme-switch" id="theme-toggle-btn" type="button" title="تغییر حالت روشن و تاریک" aria-label="تغییر حالت روشن و تاریک">
+            <span class="theme-switch-track" aria-hidden="true">
+              <span class="theme-switch-thumb">
+                <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+                <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+              </span>
+            </span>
+            <span id="theme-toggle-label">حالت تاریک</span>
+          </button>
+          <button class="chip-btn" id="status-chip" title="تنظیم سرویس هوش مصنوعی">
+            <span class="dot"></span><span id="status-chip-text">بررسی وضعیت…</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="due-banner" id="due-banner" hidden>
+        <span class="due-banner-icon">🔔</span>
+        <div class="due-banner-text" id="due-banner-text"></div>
+        <div class="due-banner-actions">
+          <button class="btn btn-primary btn-sm" id="due-banner-review">شروع مرور</button>
+          <button class="btn btn-ghost btn-sm" id="due-banner-dismiss">بستن</button>
+        </div>
+      </div>
+
+      <div class="setup-banner" id="setup-banner" hidden>
+        <span class="setup-banner-icon">🔌</span>
+        <div class="setup-banner-text">برای شروع، سرویس هوش مصنوعی را در تنظیمات وصل کن تا گفتگو، خلاصه، فلش‌کارت و آزمون فعال شوند.</div>
+        <div class="setup-banner-actions">
+          <button class="btn btn-primary btn-sm" id="setup-banner-go">تنظیم سرویس</button>
+          <label class="setup-never">
+            <input type="checkbox" id="setup-banner-never">
+            <span>دیگر نمایش نده</span>
+          </label>
+          <button class="btn btn-ghost btn-sm" id="setup-banner-close">بستن</button>
+        </div>
+      </div>
+
+      <!-- ==================== CHAT ==================== -->
+      <section class="view active" id="view-chat">
+        <div class="chat-toolbar">
+          <button class="btn btn-primary btn-sm" id="new-chat-btn">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> گفتگوی جدید
+          </button>
+          <button class="btn btn-ghost btn-sm" id="interactive-mode-btn" type="button" title="یادگیری تعاملی: قدم‌به‌قدم با هم یک موضوع را یاد بگیریم">🎓 یادگیری تعاملی</button>
+          <select id="session-select" class="select" title="گفتگوهای قبلی">
+            <option value="">گفتگوهای قبلی…</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="rename-chat-btn" title="تغییر نام گفتگوی فعلی" hidden>تغییر نام</button>
+          <button class="btn btn-ghost btn-sm" id="chat-search-btn" title="جستجو در پیام‌های این گفتگو" hidden>جستجو در گفتگو</button>
+          <button class="btn btn-ghost btn-sm" id="summarize-chat-btn" title="خلاصه‌سازی گفتگوی فعلی" hidden>خلاصه گفتگو</button>
+          <button class="btn btn-ghost btn-sm" id="delete-chat-btn" title="حذف گفتگوی فعلی" hidden>حذف گفتگو</button>
+        </div>
+
+        <div class="chat-area">
+          <div class="chat-summary" id="chat-summary" hidden>
+            <div class="chat-summary-title">📝 خلاصه گفتگو</div>
+            <div class="chat-summary-body md" id="chat-summary-body"></div>
+          </div>
+          <div class="messages" id="messages"></div>
+          <div class="empty-chat" id="empty-chat">
+            <img src="/assets/logo-256.png" alt="LeCat" class="empty-logo">
+            <h2>سلام! من LeCat هستم 🐱</h2>
+            <p>یک منبع از کتابخانه انتخاب کن یا فقط سوالت را بپرس تا با هم یاد بگیریم.<br>یادگیری را با هم ساده و عمیق می‌کنیم.</p>
+            <div class="suggestions" id="chat-suggestions">
+              <button class="suggestion" data-text="این مبحث را ساده و مرحله‌به‌مرحله توضیح بده.">توضیح ساده و مرحله‌به‌مرحله</button>
+              <button class="suggestion" data-text="از من یک سوال کوتاه بپرس تا سطح آمادگی‌ام را بسنجی.">از من امتحان بگیر</button>
+              <button class="suggestion" data-text="یک نقشه ذهنی از مفاهیم اصلی این منبع برایم بساز.">نقشه ذهنی مفاهیم</button>
+            </div>
+          </div>
+
+          <div class="composer-wrap">
+            <div class="attached-sources" id="attached-sources"></div>
+            <div class="composer">
+              <button class="icon-btn" id="attach-source-btn" title="افزودن منبع به گفتگو">
+                <svg viewBox="0 0 24 24"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 1 1 5.65 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.49-8.48"/></svg>
+              </button>
+              <textarea id="chat-input" rows="1" placeholder="پیامت را بنویس…"></textarea>
+              <button class="send-btn" id="send-btn" title="ارسال">
+                <svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+              </button>
+            </div>
+            <div class="composer-hint">LeCat ممکن است اشتباه کند؛ پاسخ‌ها را با منبع خودت مقایسه کن.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== LIBRARY ==================== -->
+      <section class="view" id="view-library">
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="file-input" hidden multiple accept=".pdf,.docx,.pptx,.txt,.md,.markdown,.html,.htm,.csv,.json">
+          <img src="/assets/logo-128.png" alt="" class="drop-logo">
+          <div>
+            <h3>منبع مطالعاتی‌ات را اینجا رها کن</h3>
+            <p>PDF، Word، PowerPoint، Markdown، HTML، متن، CSV یا JSON — حداکثر ۶۰ مگابایت</p>
+          </div>
+          <button class="btn btn-primary" id="pick-file-btn">انتخاب فایل</button>
+        </div>
+
+        <div class="section-head">
+          <h2>کتابخانه من</h2>
+          <div class="section-head-actions">
+            <span class="muted" id="sources-selected-info"></span>
+            <button class="btn btn-danger-soft btn-sm" id="delete-selected-sources-btn" type="button" disabled>حذف انتخاب‌شده‌ها</button>
+            <button class="btn btn-ghost btn-sm" id="select-all-sources-btn" type="button">انتخاب همه</button>
+            <span class="muted" id="sources-count"></span>
+            <button class="btn btn-ghost btn-sm" type="button" data-open-output="root">📂 پوشه خروجی‌ها</button>
+          </div>
+        </div>
+        <div class="source-grid" id="source-list"></div>
+        <div class="empty-state" id="empty-sources">
+          <img src="/assets/logo-128.png" alt="">
+          <h3>هنوز منبعی اضافه نکرده‌ای</h3>
+          <p>اولین کتاب، جزوه یا فایل درسی‌ات را اضافه کن تا LeCat آن را بخواند و برایت خلاصه، فلش‌کارت و آزمون بسازد.</p>
+        </div>
+      </section>
+
+      <!-- ==================== FLASHCARDS ==================== -->
+      <section class="view" id="view-cards">
+        <div class="stats-row">
+          <div class="stat-card">
+            <span class="stat-label">کل کارت‌ها</span>
+            <strong id="stat-total">۰</strong>
+          </div>
+          <div class="stat-card accent-yellow">
+            <span class="stat-label">سررسید امروز</span>
+            <strong id="stat-due">۰</strong>
+          </div>
+          <div class="stat-card accent-green">
+            <span class="stat-label">مرورشده</span>
+            <strong id="stat-learned">۰</strong>
+          </div>
+        </div>
+
+        <div class="cards-toolbar">
+          <button class="btn btn-primary" id="start-review-btn">شروع مرور</button>
+          <button class="btn btn-ghost" id="add-card-btn">کارت دستی جدید</button>
+          <button class="btn btn-ghost" id="import-cards-btn">ورود کارت (CSV/JSON/Anki)</button>
+          <input type="file" id="import-cards-input" hidden accept=".csv,.tsv,.json,.apkg,.txt,.zip">
+          <button class="btn btn-ghost btn-sm" type="button" data-open-output="flashcards">📂 پوشه فلش‌کارت‌ها</button>
+          <button class="btn btn-ghost btn-sm" id="due-help-btn" type="button" title="راهنمای کارت‌های سررسید و مرور فاصله‌دار">❓ راهنمای سررسید</button>
+          <div class="spacer"></div>
+          <div class="export-group">
+            <span class="muted">خروجی:</span>
+            <button class="btn btn-soft btn-sm" data-export-cards="pdf">PDF</button>
+            <button class="btn btn-soft btn-sm" data-export-cards="pptx">پاورپوینت</button>
+            <button class="btn btn-soft btn-sm" data-export-cards="docx">Word</button>
+            <button class="btn btn-soft btn-sm" data-export-cards="apkg">Anki</button>
+            <button class="btn btn-soft btn-sm" data-export-cards="html">HTML</button>
+            <button class="btn btn-soft btn-sm" data-export-cards="tsv">TSV</button>
+            <button class="btn btn-soft btn-sm" data-export-cards="json">JSON</button>
+          </div>
+        </div>
+
+        <div class="review-panel" id="review-panel" hidden>
+          <div class="review-head">
+            <span id="review-progress">کارت ۱ از ۱</span>
+            <button class="btn btn-ghost btn-sm" id="close-review-btn">بستن مرور</button>
+          </div>
+          <div class="flashcard" id="flashcard" tabindex="0">
+            <div class="flashcard-inner">
+              <div class="flashcard-face flashcard-front">
+                <span class="face-label">پرسش</span>
+                <div class="face-text" id="card-front"></div>
+                <div class="face-speak" id="card-front-speak"></div>
+                <span class="face-hint">برای دیدن پاسخ کلیک کن</span>
+              </div>
+              <div class="flashcard-face flashcard-back">
+                <span class="face-label">پاسخ</span>
+                <div class="face-text" id="card-back"></div>
+                <div class="face-speak" id="card-back-speak"></div>
+                <span class="face-hint">چقدر خوب بلد بودی؟</span>
+              </div>
+            </div>
+          </div>
+          <div class="rating-row" id="rating-row" hidden>
+            <button class="rating rating-again" data-rating="again">بلد نبودم <small>۱۰ دقیقه دیگر</small></button>
+            <button class="rating rating-hard" data-rating="hard">سخت بود <small>کمی چالش‌برانگیز</small></button>
+            <button class="rating rating-good" data-rating="good">خوب بود <small>یادم بود</small></button>
+            <button class="rating rating-easy" data-rating="easy">راحت بود <small>کاملاً مسلط بودم</small></button>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2>کارت‌های من</h2>
+          <div class="cards-group-actions">
+            <span class="muted" id="cards-selected-info"></span>
+            <button class="btn btn-soft btn-sm" id="review-selected-btn" type="button" disabled>مرور انتخاب‌شده‌ها</button>
+            <button class="btn btn-ghost btn-sm" id="select-all-groups-btn" type="button">انتخاب همه</button>
+          </div>
+        </div>
+        <div class="card-groups" id="cards-list"></div>
+        <div class="empty-state" id="empty-cards">
+          <img src="/assets/logo-128.png" alt="">
+          <h3>هنوز فلش‌کارتی نداری</h3>
+          <p>از بخش کتابخانه یک منبع را انتخاب کن و روی «فلش‌کارت» بزن، یا یک کارت دستی بساز.</p>
+        </div>
+      </section>
+
+      <!-- ==================== QUIZ ==================== -->
+      <section class="view" id="view-quiz">
+        <div class="panel" id="quiz-setup">
+          <div class="panel-head">
+            <h2>آزمون منبع‌محور بساز</h2>
+            <p>منابع مورد نظرت را انتخاب کن تا LeCat سوالات چندگزینه‌ای از مفاهیم اصلی بسازد.</p>
+          </div>
+          <div class="field">
+            <label for="quiz-sources">منبع</label>
+            <select id="quiz-sources" class="select"></select>
+            <small class="muted">یک منبع را انتخاب کن تا سوالات از همان منبع ساخته شوند.</small>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="quiz-count">تعداد سوال (خالی = خودکار؛ ۳ تا ۴۰)</label>
+              <input id="quiz-count" class="input" type="number" min="3" max="40" step="1" placeholder="خودکار" inputmode="numeric">
+            </div>
+            <div class="field grow">
+              <label for="quiz-instruction">توضیح اختیاری</label>
+              <input id="quiz-instruction" class="input" placeholder="مثلاً: تمرکز روی فصل ۲ و مفاهیم پایه">
+            </div>
+          </div>
+          <div class="timed-row">
+            <label class="check-row timed-toggle">
+              <input type="checkbox" id="quiz-timed">
+              <span>آزمون زمان‌دار</span>
+            </label>
+            <div class="field timed-minutes">
+              <label for="quiz-minutes">مدت (دقیقه)</label>
+              <input id="quiz-minutes" class="input" type="number" min="1" max="180" value="10" disabled inputmode="numeric">
+            </div>
+          </div>
+          <div class="quiz-setup-actions">
+            <button class="btn btn-primary" id="generate-quiz-btn">ساخت آزمون</button>
+            <button class="btn btn-ghost" type="button" data-open-output="quiz">📂 پوشه آزمون‌ها</button>
+          </div>
+        </div>
+
+        <div class="panel quiz-play" id="quiz-play" hidden>
+          <div class="quiz-top">
+            <div>
+              <h2 id="quiz-title">آزمون</h2>
+              <div class="quiz-meta">
+                <span class="muted" id="quiz-progress"></span>
+                <span class="quiz-timer" id="quiz-timer" hidden></span>
+              </div>
+            </div>
+            <button class="btn btn-ghost btn-sm" id="quiz-exit-btn">خروج از آزمون</button>
+          </div>
+          <div class="quiz-question" id="quiz-question"></div>
+          <div class="quiz-speak-slot" id="quiz-speak-slot"></div>
+          <div class="quiz-options" id="quiz-options"></div>
+          <div class="quiz-explanation" id="quiz-explanation" hidden></div>
+          <div class="quiz-actions">
+            <button class="btn btn-primary" id="quiz-submit-btn" disabled>ثبت پاسخ</button>
+            <button class="btn btn-soft" id="quiz-next-btn" hidden>سوال بعدی</button>
+          </div>
+        </div>
+
+        <div class="panel quiz-result" id="quiz-result" hidden>
+          <img src="/assets/logo-256.png" alt="" class="result-logo">
+          <h2 id="quiz-result-title">نتیجه آزمون</h2>
+          <div class="score-ring" id="quiz-score"></div>
+          <p id="quiz-result-text"></p>
+          <div class="result-actions">
+            <button class="btn btn-primary" id="quiz-retry-btn">آزمون جدید</button>
+            <button class="btn btn-soft" id="quiz-export-btn" type="button">ذخیره آزمون</button>
+          </div>
+        </div>
+
+        <div class="panel" id="quiz-history-panel">
+          <div class="panel-head panel-head-row">
+            <div>
+              <h2>تاریخچه آزمون‌ها</h2>
+              <p>روی هر آزمون بزن تا سوال‌ها، پاسخ درست و پاسخ خودت را ببینی</p>
+            </div>
+            <button class="btn btn-ghost btn-sm history-toggle" id="quiz-history-toggle" type="button">بستن لیست</button>
+          </div>
+          <div id="quiz-history-list" class="quiz-history-list"></div>
+        </div>
+
+        <div class="panel wrong-bank-panel" id="wrong-bank-panel">
+          <div class="panel-head panel-head-row">
+            <div>
+              <h2>بانک سوالات غلط</h2>
+              <p>سوالاتی که در آزمون‌ها اشتباه جواب دادی اینجا ذخیره می‌شوند تا دوباره تمرینشان کنی.</p>
+            </div>
+            <button class="btn btn-ghost btn-sm history-toggle" id="wrong-bank-toggle" type="button">بستن لیست</button>
+          </div>
+          <div id="wrong-bank-body">
+            <div class="wrong-bank-toolbar">
+              <button class="btn btn-primary" id="practice-wrong-btn">تمرین سوالات غلط</button>
+              <span class="muted" id="wrong-count"></span>
+            </div>
+            <div id="wrong-list" class="wrong-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== SUMMARY & TRANSLATION ==================== -->
+      <section class="view" id="view-summary-translate">
+        <div class="section-head">
+          <h2>خلاصه و ترجمه</h2>
+          <div class="section-head-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-open-output="summary">📂 پوشه خلاصه‌ها</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-open-output="translation">📂 پوشه ترجمه</button>
+          </div>
+        </div>
+        <div class="panel content-studio">
+          <div class="subtabs" id="summary-translate-tabs">
+            <button class="subtab active" data-st-tab="summary" type="button">خلاصه‌سازی</button>
+            <button class="subtab" data-st-tab="translate" type="button">ترجمه</button>
+          </div>
+          <div class="st-pane" id="st-pane-summary">
+            <div class="panel-head">
+              <h2>خلاصه‌سازی از منبع</h2>
+              <p>یک منبع را انتخاب کن تا LeCat خلاصه‌ای ساخت‌یافته و قابل مرور از آن بسازد.</p>
+            </div>
+            <div class="field">
+              <label for="st-summary-source">منبع</label>
+              <select id="st-summary-source" class="select"></select>
+            </div>
+            <div class="field">
+              <label for="st-summary-instruction">توضیح یا تمرکز خاص (اختیاری)</label>
+              <textarea id="st-summary-instruction" class="input" rows="2" placeholder="مثلاً: خلاصه کوتاه برای مرور شب امتحان"></textarea>
+            </div>
+            <button class="btn btn-primary" id="st-summary-generate-btn" type="button">تولید خلاصه</button>
+          </div>
+          <div class="st-pane" id="st-pane-translate" hidden>
+            <div class="panel-head">
+              <h2>ترجمه منبع</h2>
+              <p>منبع و زبان مقصد را انتخاب کن تا متن آن به‌صورت دقیق ترجمه شود.</p>
+            </div>
+            <div class="st-row">
+              <div class="field">
+                <label for="st-translate-source">منبع</label>
+                <select id="st-translate-source" class="select"></select>
+              </div>
+              <div class="field">
+                <label for="st-translate-language">زبان مقصد</label>
+                <select id="st-translate-language" class="select">
+                  <option value="fa" selected>فارسی</option>
+                  <option value="en">انگلیسی</option>
+                  <option value="ar">عربی</option>
+                  <option value="fr">فرانسوی</option>
+                  <option value="de">آلمانی</option>
+                  <option value="es">اسپانیایی</option>
+                  <option value="tr">ترکی</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="st-translate-instruction">توضیح یا تمرکز خاص (اختیاری)</label>
+              <textarea id="st-translate-instruction" class="input" rows="2" placeholder="مثلاً: ترجمه روان و دقیق با حفظ اصطلاحات تخصصی"></textarea>
+            </div>
+            <button class="btn btn-primary" id="st-translate-generate-btn" type="button">تولید ترجمه</button>
+          </div>
+          <div class="st-result" id="st-result" hidden>
+            <div class="st-result-head">
+              <strong id="st-result-title"></strong>
+              <div class="st-result-actions">
+                <button class="btn btn-soft btn-sm" id="st-save-btn" type="button">ذخیره خروجی</button>
+                <button class="btn btn-ghost btn-sm" id="st-clear-btn" type="button">بستن</button>
+              </div>
+            </div>
+            <div id="st-result-speak" class="modal-speak-slot"></div>
+            <div id="st-result-body" class="md st-result-body"></div>
+          </div>
+        </div>
+        <div class="panel studio-history-panel" id="st-history-section">
+          <div class="studio-history-head">
+            <strong id="st-history-title">تاریخچه خلاصه‌ها</strong>
+            <span class="muted" id="st-history-count"></span>
+            <button class="btn btn-ghost btn-sm history-toggle" id="st-history-toggle" type="button">بستن لیست</button>
+          </div>
+          <div id="st-history-list" class="studio-history-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== STUDY GUIDE ==================== -->
+      <section class="view" id="view-study-guide">
+        <div class="section-head">
+          <h2>کمک آموزشی و پاورپوینت</h2>
+          <div class="section-head-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-open-output="study_guide">📂 پوشه کمک‌آموزشی</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-open-output="presentation">📂 پوشه پاورپوینت‌ها</button>
+          </div>
+        </div>
+        <div class="view-tabs" id="study-guide-tabs">
+          <button type="button" class="view-tab active" data-sg-tab="guide">📘 کمک آموزشی</button>
+          <button type="button" class="view-tab" data-sg-tab="presentation">📊 پاورپوینت</button>
+        </div>
+
+        <div id="study-guide-panel">
+        <div class="panel content-studio">
+          <div class="panel-head">
+            <h2>ساخت کمک آموزشی از منبع</h2>
+            <p>از منبع انتخابی یک کمک آموزشی کامل شامل توضیح ساده، مثال، اشتباهات رایج، نکات امتحانی و تمرین بساز.</p>
+          </div>
+          <div class="field">
+            <label for="sg-source">منبع</label>
+            <select id="sg-source" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="sg-instruction">توضیح یا تمرکز خاص (اختیاری)</label>
+            <textarea id="sg-instruction" class="input" rows="2" placeholder="مثلاً: کمک آموزشی برای دانش‌آموز پایه نهم با مثال‌های ساده"></textarea>
+          </div>
+          <button class="btn btn-primary" id="sg-generate-btn" type="button">تولید کمک آموزشی</button>
+          <div class="st-result" id="sg-result" hidden>
+            <div class="st-result-head">
+              <strong id="sg-result-title"></strong>
+              <div class="st-result-actions">
+                <button class="btn btn-soft btn-sm" id="sg-save-btn" type="button">ذخیره خروجی</button>
+                <button class="btn btn-ghost btn-sm" id="sg-clear-btn" type="button">بستن</button>
+              </div>
+            </div>
+            <div id="sg-result-speak" class="modal-speak-slot"></div>
+            <div id="sg-result-body" class="md st-result-body"></div>
+          </div>
+        </div>
+        <div class="panel studio-history-panel" id="sg-history-section">
+          <div class="studio-history-head">
+            <strong>تاریخچه کمک‌آموزشی</strong>
+            <span class="muted" id="sg-history-count"></span>
+            <button class="btn btn-ghost btn-sm history-toggle" id="sg-history-toggle" type="button">بستن لیست</button>
+          </div>
+          <div id="sg-history-list" class="studio-history-list"></div>
+        </div>
+        </div>
+
+        <div id="presentation-panel" hidden>
+          <div class="panel content-studio">
+            <button class="btn btn-soft btn-sm gamma-help-btn" id="gamma-help-btn" type="button" hidden>❓ راهنمای کلید گاما</button>
+            <div class="panel-head">
+              <h2>ساخت پاورپوینت از منبع</h2>
+              <p>روش ساخت را انتخاب کن: ساخت مستقیم و آفلاین در LeCat، یا ساخت خودکار با Gamma.app.</p>
+            </div>
+            <div class="view-tabs" id="presentation-mode-tabs">
+              <button type="button" class="view-tab active" data-pres-mode="local">🖥️ ساخت در LeCat</button>
+              <button type="button" class="view-tab" data-pres-mode="gamma">✨ ساخت با Gamma.app</button>
+            </div>
+            <div class="field-row pres-row">
+              <div class="field">
+                <label for="pres-source">منبع</label>
+                <select id="pres-source" class="select"></select>
+              </div>
+              <div class="field">
+                <label for="pres-count" id="pres-count-label">تعداد اسلاید</label>
+                <input id="pres-count" class="input ltr" type="number" min="3" max="15" value="8">
+              </div>
+            </div>
+            <div class="field" id="gamma-topic-field" hidden>
+              <label for="gamma-topic-input">موضوع پاورپوینت (اختیاری)</label>
+              <input id="gamma-topic-input" class="input" placeholder="مثلاً: انقلاب فرانسه یا سیاره‌های منظومه شمسی">
+              <small class="muted">چون منبعی انتخاب نکرده‌ای، موضوعی که اینجا می‌نویسی مبنای ساخت پاورپوینت با Gamma قرار می‌گیرد.</small>
+            </div>
+            <div class="field">
+              <label for="pres-instruction">توضیح یا تمرکز خاص (اختیاری)</label>
+              <textarea id="pres-instruction" class="input" rows="2" placeholder="مثلاً: ارائه ۱۰ دقیقه‌ای برای کلاس با مثال‌های ساده"></textarea>
+            </div>
+            <div id="pres-local-tools">
+              <div class="button-row">
+                <button class="btn btn-primary" id="pres-generate-btn" type="button">ساخت پاورپوینت در LeCat</button>
+              </div>
+              <div class="st-result" id="pres-result" hidden>
+                <div class="st-result-head">
+                  <strong id="pres-result-title"></strong>
+                  <div class="st-result-actions">
+                    <button class="btn btn-primary btn-sm" id="pres-save-btn" type="button">ذخیره پاورپوینت (.pptx)</button>
+                    <button class="btn btn-soft btn-sm" id="pres-open-folder-btn" type="button" hidden>نمایش پوشه فایل</button>
+                    <button class="btn btn-ghost btn-sm" id="pres-clear-btn" type="button">بستن</button>
+                  </div>
+                </div>
+                <div id="pres-speak" class="modal-speak-slot"></div>
+                <div id="pres-slides" class="pres-slides"></div>
+              </div>
+            </div>
+            <div id="pres-gamma-tools" hidden>
+              <div class="button-row">
+                <button class="btn btn-primary" id="gamma-generate-btn" type="button">ساخت با Gamma.app</button>
+                <button class="btn btn-ghost btn-sm" id="gamma-cancel-btn" type="button" hidden>لغو</button>
+              </div>
+              <div id="gamma-status-box" class="gamma-status" hidden>
+                <div class="gamma-status-text" id="gamma-status-text"></div>
+                <div class="tts-progress" id="gamma-progress" hidden><span id="gamma-progress-bar"></span></div>
+                <div class="button-row" id="gamma-result-actions" hidden>
+                  <button class="btn btn-primary btn-sm" id="gamma-open-btn" type="button">باز کردن در Gamma</button>
+                  <button class="btn btn-soft btn-sm" id="gamma-download-btn" type="button">دانلود فایل PPTX</button>
+                  <button class="btn btn-soft btn-sm" id="gamma-open-folder-btn" type="button" hidden>نمایش پوشه فایل</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="panel studio-history-panel" id="pres-history-section">
+            <div class="studio-history-head">
+              <strong>تاریخچه پاورپوینت‌ها</strong>
+              <span class="muted" id="pres-history-count"></span>
+              <button class="btn btn-ghost btn-sm history-toggle" id="pres-history-toggle" type="button">بستن لیست</button>
+            </div>
+            <div id="pres-history-list" class="studio-history-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PROGRESS ==================== -->
+      <section class="view" id="view-progress">
+        <div class="dashboard-stats" id="dashboard-stats"></div>
+        <div class="panel progress-panel">
+          <div class="panel-head">
+            <h2>فعالیت این هفته</h2>
+            <p>تعداد کارت‌های مرورشده از شنبه تا جمعه</p>
+          </div>
+          <div class="week-chart" id="week-chart"></div>
+        </div>
+        <div class="panel progress-panel">
+          <div class="panel-head">
+            <h2>برنامه مطالعه</h2>
+            <p>هدف امروز و کارت‌های سررسید هفته پیش رو</p>
+          </div>
+          <div class="plan-today" id="plan-today"></div>
+          <div class="plan-week" id="plan-week"></div>
+        </div>
+        <div class="panel exam-planner-panel" id="exam-planner-panel">
+          <div class="panel-head">
+            <h2>برنامه‌ریزی امتحان</h2>
+            <p>تاریخ امتحان و منبع را مشخص کن تا LeCat یک برنامه روزانه واقع‌بینانه برای آمادگی بسازد.</p>
+          </div>
+          <div class="exam-form">
+            <div class="field-row exam-row">
+              <div class="field">
+                <label for="exam-title-input">عنوان امتحان</label>
+                <input id="exam-title-input" class="input" placeholder="مثلاً: امتحان میان‌ترم ریاضی">
+              </div>
+              <div class="field">
+                <label for="exam-date-day">تاریخ امتحان</label>
+                <div class="jalali-date-group" id="exam-date-input">
+                  <select id="exam-date-day" class="select" aria-label="روز"></select>
+                  <select id="exam-date-month" class="select" aria-label="ماه"></select>
+                  <select id="exam-date-year" class="select" aria-label="سال"></select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="exam-source">منبع</label>
+                <select id="exam-source" class="select"></select>
+              </div>
+              <div class="field">
+                <label for="exam-minutes">مطالعه روزانه (دقیقه)</label>
+                <input id="exam-minutes" class="input ltr" type="number" min="10" max="720" step="10" value="60">
+              </div>
+            </div>
+            <div class="field">
+              <label for="exam-instruction">توضیحات یا تمرکز خاص (اختیاری)</label>
+              <textarea id="exam-instruction" class="input" rows="2" placeholder="مثلاً: فقط فصل‌های ۱ تا ۴، شب‌ها بیشتر وقت دارم"></textarea>
+            </div>
+            <div class="button-row">
+              <button class="btn btn-primary" id="exam-generate-btn" type="button">ساخت برنامه امتحان</button>
+              <button class="btn btn-ghost btn-sm" id="exam-plans-refresh-btn" type="button">به‌روزرسانی لیست</button>
+            </div>
+          </div>
+          <div class="exam-current" id="exam-current" hidden></div>
+          <div class="exam-plans-head" id="exam-plans-head" hidden>
+            <strong>برنامه‌های ذخیره‌شده</strong>
+          </div>
+          <div class="exam-plans-list" id="exam-plans-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== SETTINGS ==================== -->
+      <section class="view" id="view-settings">
+        <div class="settings-grid">
+          <div class="settings-col settings-col-main">
+            <div class="panel settings-connection">
+              <div class="panel-head">
+                <h2>اتصال به سرویس هوش مصنوعی</h2>
+                <p>سرویس‌دهنده را از لیست انتخاب کن و کلید API آن را وارد کن. برای Ollama محلی از تب جداگانه آفلاین استفاده کن. اطلاعات فقط روی همین دستگاه ذخیره می‌شود.</p>
+              </div>
+              <div class="provider-tabs" id="provider-tabs" role="tablist">
+                <button type="button" class="provider-tab active" id="provider-tab-online" data-provider-tab="online">☁️ سرویس آنلاین</button>
+                <button type="button" class="provider-tab" id="provider-tab-ollama" data-provider-tab="ollama">💻 Ollama محلی (آفلاین)</button>
+              </div>
+              <div id="provider-online-panel">
+                <div class="field">
+                  <label for="provider-select">سرویس‌دهنده هوش مصنوعی</label>
+                  <select id="provider-select" class="select">
+                    <option value="gemini">Gemini (Google)</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="anthropic">Claude (Anthropic)</option>
+                    <option value="deepseek">DeepSeek</option>
+                    <option value="groq">Groq</option>
+                    <option value="xai">xAI (Grok)</option>
+                    <option value="mistral">Mistral</option>
+                    <option value="requesty">Requesty</option>
+                    <option value="tokenrouter">TokenRouter</option>
+                    <option value="freepi">Freepi</option>
+                    <option value="megaseek">MegaSeek</option>
+                  </select>
+                  <small class="muted" id="provider-hint"></small>
+                </div>
+                <div class="field">
+                  <label for="api-key-input" id="api-key-label">کلید API</label>
+                  <div class="input-group">
+                    <input id="api-key-input" class="input ltr" type="password" placeholder="کلید API را اینجا بچسبان…" autocomplete="off">
+                    <button class="btn btn-soft btn-sm" id="toggle-key-btn" type="button">نمایش</button>
+                  </div>
+                  <small class="muted" id="key-help"></small>
+                  <small class="muted" id="key-status-hint"></small>
+                </div>
+                <div class="field">
+                  <label for="model-input">مدل (لیست خودکار از سرویس)</label>
+                  <div class="input-group">
+                    <select id="model-input" class="select ltr"></select>
+                    <button class="btn btn-soft btn-sm" id="fetch-models-btn" type="button">دریافت مدل‌های مجاز</button>
+                  </div>
+                  <small class="muted" id="models-hint">بعد از ذخیره کلید، لیست مدل‌های مجاز به‌صورت خودکار از سرویس‌دهنده دریافت می‌شود.</small>
+                </div>
+              </div>
+              <div id="provider-ollama-panel" hidden>
+                <div class="field">
+                  <label for="ollama-base-url-input">آدرس Ollama محلی</label>
+                  <input id="ollama-base-url-input" class="input ltr" placeholder="http://127.0.0.1:11434/v1">
+                  <small class="muted">Ollama باید روی سیستم نصب و در حال اجرا باشد؛ به اینترنت و کلید API نیازی نیست.</small>
+                </div>
+                <div class="field">
+                  <label for="ollama-model-input">مدل محلی (لیست خودکار از Ollama)</label>
+                  <div class="input-group">
+                    <select id="ollama-model-input" class="select ltr"></select>
+                    <button class="btn btn-soft btn-sm" id="fetch-ollama-models-btn" type="button">دریافت مدل‌های Ollama</button>
+                  </div>
+                  <small class="muted" id="ollama-models-hint">مدل‌های نصب‌شده روی Ollama را دریافت کن.</small>
+                </div>
+                <div id="ollama-detecting" class="detect-status" hidden><span class="spinner"></span> در حال دریافت مدل‌های Ollama…</div>
+              </div>
+              <div class="gamma-key-box" id="gamma-key-box">
+                <div class="gamma-head">
+                  <strong>کلید API گاما (برای ساخت پاورپوینت با Gamma.app)</strong>
+                  <small class="muted">اختیاری؛ کلید را از <a href="https://gamma.app/settings/api-keys" target="_blank" rel="noopener">gamma.app/settings/api-keys</a> بگیر.</small>
+                </div>
+                <div class="input-group">
+                  <input id="gamma-settings-key-input" class="input ltr" type="password" placeholder="sk-gamma-…" autocomplete="off">
+                  <button class="btn btn-soft btn-sm" id="toggle-gamma-key-btn" type="button">نمایش</button>
+                  <button class="btn btn-danger-soft btn-sm" id="clear-gamma-key-btn" type="button">پاک کردن</button>
+                </div>
+                <small class="muted" id="gamma-key-hint"></small>
+              </div>
+              <details class="advanced-box">
+                <summary>تنظیمات اتصال پیشرفته (پروکسی / سرور واسط)</summary>
+                <div class="field">
+                  <label for="proxy-input">آدرس پروکسی HTTP (اختیاری)</label>
+                  <input id="proxy-input" class="input ltr" placeholder="http://127.0.0.1:7890">
+                  <small class="muted">اگر خطای 403 «دسترسی مجاز نیست» گرفتی، VPN/پروکسی را روشن کن و پورت HTTP آن را اینجا وارد کن (مثلاً 7890 یا 10809).</small>
+                </div>
+                <div class="field" style="margin-bottom:0">
+                  <label for="base-url-input">آدرس پایه API (اختیاری)</label>
+                  <input id="base-url-input" class="input ltr" placeholder="https://…">
+                  <small class="muted">فقط اگر از سرور واسط سازگار با OpenAI استفاده می‌کنی این را پر کن؛ در غیر این صورت خالی بگذار.</small>
+                </div>
+              </details>
+              <div class="button-row">
+                <button class="btn btn-primary" id="save-settings-btn">ذخیره تنظیمات</button>
+                <button class="btn btn-soft" id="test-connection-btn">تست اتصال</button>
+                <button class="btn btn-danger-soft" id="clear-key-btn">پاک کردن کلید</button>
+              </div>
+              <div class="test-result" id="test-result" hidden></div>
+            </div>
+
+
+
+            <div class="panel settings-appearance">
+              <div class="panel-head">
+                <h2>ظاهر برنامه</h2>
+                <p>اندازه نمایش متن در بخش‌های مختلف برنامه</p>
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label for="font-size-select">اندازه متن برنامه</label>
+                <select id="font-size-select" class="select">
+                  <option value="small">کوچک</option>
+                  <option value="medium" selected>متوسط</option>
+                  <option value="large">بزرگ</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-col settings-col-side">
+
+            <div class="panel settings-about">
+              <div class="panel-head">
+                <h2>درباره LeCat</h2>
+              </div>
+              <div class="about-box">
+                <img src="/assets/logo-256.png" alt="LeCat">
+                <div>
+                  <strong>LeCat — Learn + Cat</strong>
+                  <p>دستیار مطالعه و آموزش منبع‌محور که کتاب‌ها و جزوه‌هایت را به گفتگوی تدریسی، خلاصه، فلش‌کارت، آزمون و برنامه مطالعه تبدیل می‌کند.</p>
+                </div>
+              </div>
+              <ul class="info-list">
+                <li><span>نسخه</span><span id="about-version">1.0.0</span></li>
+                <li><span>محل داده‌ها</span><span class="ltr path" id="about-data-dir">—</span></li>
+                <li><span>محل خروجی‌ها</span><span class="ltr path" id="about-output-dir">—</span></li>
+              </ul>
+              <div class="notice">
+                <strong>یادآوری:</strong> LeCat هیچ کلیدی را در کد یا سرور ذخیره نمی‌کند. مراقب کلید خودت باش و آن را با کسی به اشتراک نگذار.
+              </div>
+              <small class="muted">صدای آفلاین tiny-ava (Mehdi Allahyari / OncillaAI) — مجوز مدل CC BY 4.0.</small>
+              <div class="about-update-box" id="settings-update">
+                <div class="about-update-head">
+                  <strong>آپدیت برنامه</strong>
+                  <small class="muted">بررسی نسخه جدید و دانلود آپدیت</small>
+                </div>
+                <div id="settings-update-body"></div>
+              </div>
+            </div>
+
+
+            <div class="panel settings-plan">
+              <div class="panel-head">
+                <h2>برنامه مطالعه و یادآور</h2>
+                <p>هدف روزانه و یادآور مرور کارت‌ها</p>
+              </div>
+              <div class="field">
+                <label class="check-row" for="reminder-enabled">
+                  <input type="checkbox" id="reminder-enabled">
+                  <span>یادآور روزانه مرور کارت‌ها</span>
+                </label>
+                <small class="muted">وقتی LeCat باز باشد، در ساعت تعیین‌شده اگر کارت سررسیدی داشتی یادآوری می‌کند.</small>
+              </div>
+              <div class="plan-fields">
+                <div class="field">
+                  <label for="reminder-time">ساعت یادآور</label>
+                  <input id="reminder-time" class="input ltr" type="time" value="20:00">
+                </div>
+                <div class="field">
+                  <label for="plan-daily-cards">هدف روزانه (کارت)</label>
+                  <input id="plan-daily-cards" class="input ltr" type="number" min="1" max="200" value="20">
+                </div>
+                <div class="field">
+                  <label for="plan-daily-minutes">زمان مطالعه (دقیقه)</label>
+                  <input id="plan-daily-minutes" class="input ltr" type="number" min="5" max="480" step="5" value="30">
+                </div>
+              </div>
+              <div class="button-row plan-actions">
+                <button class="btn btn-primary btn-sm" id="save-plan-btn" type="button">ذخیره تغییرات</button>
+              </div>
+              <small class="muted" style="display:block;margin-top:10px;line-height:1.7">کارت‌های سررسید با مرور فاصله‌دار زمان‌بندی می‌شوند؛ توضیح کامل در «راهنمای سررسید» بخش فلش‌کارت‌هاست.</small>
+            </div>
+          </div>
+
+          <div class="panel settings-voices" id="settings-voices">
+            <div class="panel-head">
+              <h2>مدیریت صداها و خواندن پاسخ</h2>
+              <p>انتخاب موتور و صدای خواندن، خواندن خودکار و دانلود صدای آفلاین tiny-ava</p>
+            </div>
+            <div class="voices-grid">
+              <div class="voices-col">
+                <div class="field">
+                  <label for="tts-engine-select">موتور خواندن پاسخ (TTS)</label>
+                  <select id="tts-engine-select" class="select">
+                    <option value="edge" selected>Edge-TTS (آنلاین و رایگان — پیش‌فرض)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="tts-voice-select">صدای خواندن</label>
+                  <select id="tts-voice-select" class="select"></select>
+                  <small class="muted">هنگام تغییر موتور یا صدا، یک نمونه با متن «سلام! من LeCat هستم» پخش می‌شود.</small>
+                </div>
+                <small class="muted" id="tts-engine-hint">صدای طبیعی فارسی Edge؛ رایگان و آنلاین. کلمات انگلیسی خودکار با صدای انگلیسی هم‌جنس خوانده می‌شوند.</small>
+                <div class="field" style="margin-top:10px;margin-bottom:0">
+                  <label class="check-row" for="sound-effects-enabled">
+                    <input type="checkbox" id="sound-effects-enabled" checked>
+                    <span>افکت‌های صوتی برنامه</span>
+                  </label>
+                  <small class="muted">صدای کلیک دکمه‌ها، تغییر بخش‌ها و تب‌ها، باز و بسته شدن پنجره‌ها، گزینه‌ها و لیست‌ها، ارسال و دریافت پیام، پاسخ درست یا غلط و پایان کارها.</small>
+                </div>
+              </div>
+              <div class="voices-col">
+                <div class="field">
+                  <label class="check-row" for="auto-read-enabled">
+                    <input type="checkbox" id="auto-read-enabled">
+                    <span>خواندن خودکار همه بخش‌ها</span>
+                  </label>
+                  <small class="muted">پاسخ‌ها، سوال‌ها، منابع و همه اعلان‌ها خودکار خوانده می‌شوند.</small>
+                </div>
+                <div class="field">
+                  <label class="check-row" for="auto-read-results-enabled">
+                    <input type="checkbox" id="auto-read-results-enabled" checked>
+                    <span>خواندن خودکار نتیجه نهایی آزمون و فلش‌کارت</span>
+                  </label>
+                  <small class="muted">نتیجه پایان آزمون و مرور فلش‌کارت با صدا خوانده می‌شود.</small>
+                </div>
+                <div class="field">
+                  <label class="check-row" for="auto-read-quiz-qa-enabled">
+                    <input type="checkbox" id="auto-read-quiz-qa-enabled">
+                    <span>خواندن خودکار سوالات و پاسخ‌های آزمون</span>
+                  </label>
+                  <small class="muted">سوال، گزینه‌ها، پاسخ درست و توضیح هر سوال خودکار خوانده می‌شود.</small>
+                </div>
+                <div class="field">
+                  <label class="check-row" for="daily-greeting-enabled">
+                    <input type="checkbox" id="daily-greeting-enabled" checked>
+                    <span>خوش‌آمد روزانه با صدا (یک‌بار در روز)</span>
+                  </label>
+                  <small class="muted">بعد از زدن «بریم!» دیگر همان روز تکرار نمی‌شود.</small>
+                </div>
+                <small class="muted">صداها فقط در حافظه پخش می‌شوند و روی دیسک ذخیره نمی‌شوند.</small>
+              </div>
+            </div>
+            <div class="tts-offline-box" id="tinyava-box">
+              <div class="tts-offline-head">
+                <strong>صدای آفلاین tiny-ava (اختیاری)</strong>
+                <span class="tts-offline-status" id="tinyava-status-text">نصب نشده — حدود ۴۶ مگابایت</span>
+              </div>
+              <small class="muted">فقط با درخواست خودت دانلود می‌شود؛ بعد از نصب صداهای پریسا، مانا و مایا در دسترس‌اند.</small>
+              <div class="tts-progress" id="tinyava-progress" hidden><span id="tinyava-progress-bar"></span></div>
+              <div class="tts-offline-meta" id="tinyava-progress-text" hidden></div>
+              <div class="tts-offline-actions">
+                <button class="btn btn-soft btn-sm" id="tinyava-download-btn" type="button">دانلود مدل آفلاین (۴۶ مگابایت)</button>
+                <button class="btn btn-ghost btn-sm" id="tinyava-cancel-btn" type="button" hidden>لغو دانلود</button>
+                <button class="btn btn-danger-soft btn-sm" id="tinyava-delete-btn" type="button" hidden>حذف مدل</button>
+              </div>
+              <div class="tts-offline-error" id="tinyava-error" hidden></div>
+            </div>
+            <small class="muted appearance-autosave-note">تنظیمات این بخش خودکار ذخیره می‌شود.</small>
+          </div>
+        </div>
+
+        <div class="panel output-files-panel" id="output-files-panel">
+          <div class="panel-head panel-head-row">
+            <div>
+              <h2>فایل‌های خروجی ذخیره‌شده</h2>
+              <p>فایل‌های خروجی هر بخش را جداگانه ببین، پوشه‌شان را باز کن یا حذفشان کن.</p>
+            </div>
+            <div class="button-row output-files-actions">
+              <button class="btn btn-soft btn-sm" id="output-files-refresh-btn" type="button">به‌روزرسانی لیست</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-open-output="root">📂 پوشه خروجی‌ها</button>
+            </div>
+          </div>
+          <div class="output-dir-box">
+            <div class="field">
+              <label for="output-dir-input">مسیر ذخیره خروجی‌ها</label>
+              <div class="input-group">
+                <input id="output-dir-input" class="input ltr" placeholder="پوشه پیش‌فرض برنامه">
+                <button class="btn btn-soft btn-sm" id="pick-folder-btn" type="button">انتخاب پوشه</button>
+              </div>
+            </div>
+          </div>
+          <div id="output-files-summary" class="muted" style="margin-bottom:10px"></div>
+          <div id="output-files-list" class="output-files-list">
+            <p class="muted" style="margin:0">در حال خواندن فایل‌ها…</p>
+          </div>
+        </div>
+
+        <div class="panel data-panel">
+          <div class="panel-head">
+            <h2>مدیریت داده‌ها و بازنشانی</h2>
+            <p>منابع، فلش‌کارت‌ها و گفتگوهای ذخیره‌شده روی این دستگاه را مدیریت کن. فایل‌های خروجی‌شده هم در بخش «فایل‌های خروجی ذخیره‌شده» قابل مشاهده و حذف هستند.</p>
+          </div>
+          <div class="data-stats" id="data-stats">در حال خواندن آمار…</div>
+          <div class="storage-box" id="storage-box">
+            <div class="storage-head">
+              <span>حجم داده‌های ذخیره‌شده LeCat روی این دستگاه</span>
+              <strong id="storage-total">…</strong>
+            </div>
+            <div class="storage-bar" id="storage-bar"></div>
+            <div class="storage-legend" id="storage-legend"></div>
+            <div class="storage-disk" id="storage-disk"></div>
+          </div>
+          <div class="button-row">
+            <button class="btn btn-soft" id="reset-settings-btn">بازنشانی تنظیمات به پیش‌فرض</button>
+            <button class="btn btn-soft" id="backup-btn">دریافت پشتیبان (ZIP)</button>
+            <button class="btn btn-soft" id="restore-backup-btn">بازیابی از پشتیبان</button>
+            <input type="file" id="restore-backup-input" hidden accept=".zip">
+            <button class="btn btn-soft" data-clear-data="sources">حذف همه منابع</button>
+            <button class="btn btn-soft" data-clear-data="cards">حذف همه فلش‌کارت‌ها</button>
+            <button class="btn btn-soft" data-clear-data="sessions">حذف همه گفتگوها</button>
+            <button class="btn btn-danger-soft" data-clear-data="all">پاکسازی کامل داده‌های مطالعه</button>
+          </div>
+        </div>
+      </section>
+
+  <!-- ==================== MODAL ==================== -->
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <div class="modal" id="modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3 id="modal-title"></h3>
+        <button class="icon-btn" id="modal-close-btn" title="بستن">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-foot" id="modal-foot"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
