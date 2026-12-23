@@ -1,4 +1,4 @@
-<div align="center">
+<div align="center" dir="rtl">
 
 <img src="assets/logo.png" width="170" alt="LeCat logo" />
 
@@ -18,11 +18,17 @@
 
 ---
 
+<div dir="rtl" align="right">
+
 ## ✨ LeCat چیست؟
 
 **LeCat** یک برنامه‌ی دسکتاپ محلی برای مطالعه‌ی هوشمند است. منابع درسی‌ات را اضافه می‌کنی و LeCat از همان‌ها برایت سوال می‌پرسد، خلاصه و ترجمه می‌سازد، فلش‌کارت و آزمون می‌دهد و حتی پاورپوینت آماده می‌کند.
 
 رابط کاربری کاملاً فارسی است؛ با تم روشن و تاریک، صدای فارسی و حریم خصوصی کامل — داده‌ها و کلیدهای سرویس‌ها فقط روی سیستم خودت می‌مانند.
+
+</div>
+
+<div dir="rtl" align="right">
 
 ## 🚀 امکانات
 
@@ -39,6 +45,10 @@
 | 🗓️ | **برنامه‌ی مطالعه** | برنامه‌ریزی امتحان، برنامه‌ی روزانه و هفتگی، یادآور مرور و تایمر پومودورو |
 | 🎨 | **ظاهر و تجربه** | رابط کاملاً فارسی، فونت آفلاین Vazirmatn، تم روشن و تاریک، صداهای تعاملی و آیکون اختصاصی |
 
+</div>
+
+<div dir="rtl" align="right">
+
 ## ⚡ شروع سریع
 
 ### استفاده از نسخه آماده
@@ -47,20 +57,30 @@
 
 ### اجرا از سورس
 
+</div>
+
 ```bash
 pip install -r requirements.txt
 python run.py
 ```
 
+<div dir="rtl" align="right">
+
 ### ساخت نسخه اجرایی (اختیاری)
+
+</div>
 
 ```bash
 python build.py
 ```
 
+<div dir="rtl" align="right">
+
 خروجی در `dist/LeCat/` ساخته می‌شود.
 
 ## 🗂️ ساختار پروژه
+
+</div>
 
 ```text
 backend/      منطق برنامه، پایگاه‌داده، سرویس‌دهنده‌ها و خروجی‌ها
@@ -70,6 +90,8 @@ tests/        تست‌های خودکار
 run.py        اجرای برنامه
 build.py      ساخت فایل اجرایی
 ```
+
+<div dir="rtl" align="right">
 
 ## 🔐 حریم خصوصی و داده‌ها
 
@@ -90,6 +112,8 @@ build.py      ساخت فایل اجرایی
 
 ## 📬 ارتباط با من
 
+</div>
+
 <div align="center">
 
 [![GitHub](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/edi-cu)
@@ -102,6 +126,6 @@ build.py      ساخت فایل اجرایی
 
 ---
 
-<div align="center">
+<div align="center" dir="rtl">
 <sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.0.0</sub>
 </div>
