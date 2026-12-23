@@ -1,9 +1,19 @@
+# Python
 __pycache__/
 *.py[cod]
+*.pyo
+.pytest_cache/
 .venv/
 venv/
+env/
+
+# Local secrets / config
 .env
+.env.*
+*.key
 config.json
+
+# User data / generated study files
 data/
 uploads/
 outputs/
@@ -12,10 +22,23 @@ outputs/
 *.db-wal
 *.sqlite
 *.sqlite3
+*.apkg
+*.docx
+*.pptx
+*.pdf
+!assets/**/*.pdf
+
+# Build artifacts
 build/
 dist/
 *.spec
 *.exe
 *.msi
+*.dmg
+*.AppImage
+
+# OS / editor
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/
