@@ -70,13 +70,6 @@
 <td align="right">👤 <strong>شخصی‌سازی با نام</strong></td>
 <td align="right">پرسیدن نام در اولین اجرا، خطاب با نام در خوش‌آمد روزانه و نمایش نام کنار پیام‌ها در گفتگو؛ قابل تغییر در تنظیمات</td>
 </tr>
-<tr>
-<td align="right">🔄 <strong>تغییرات نسخه</strong></td>
-<td align="right">نمایش یک‌باره‌ی تغییرات هر نسخه بعد از آپدیت</td>
-</tr>
-<tr>
-<td align="right">⬇️ <strong>به‌روزرسانی از داخل برنامه</strong></td>
-<td align="right">بررسی بی‌صدای نسخه‌ی جدید در هر اجرا، دانلود فایل نصبی، دکمه‌ی «نصب آپدیت» و پاک‌سازی خودکار فایل دانلودی بعد از نصب</td>
 </tr>
 <tr>
 <td align="right">🔊 <strong>خواندن با صدا</strong></td>
@@ -115,7 +108,7 @@
 </div>
 
 <p align="center">
-  <a href="assets/screenshots/gallery.png"><img src="assets/screenshots/gallery.png" alt="تصاویر محیط LeCat: گفتگوی تدریسی، فلش‌کارت، کتابخانه و آزمون" width="90%"></a>
+  <a href="assets/screenshots/gallery.png"><img src="assets/screenshots/gallery.png" alt="تصاویر محیط LeCat: گفتگوی تدریسی با استناد، آزمون و سنجش، پادکست درسی و دفترچه یادداشت" width="90%"></a>
 </p>
 
 <div dir="rtl" align="right">
