@@ -1,8 +1,8 @@
-; LeCat 1.1.0 - Inno Setup installer script
+; LeCat 1.1.1 - Inno Setup installer script
 ; Build with: "C:\Program Files\Inno Setup 7\ISCC.exe" installer.iss
 
 #define MyAppName "LeCat"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppExeName "LeCat.exe"
 
 [Setup]
@@ -11,7 +11,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher=LeCat
-VersionInfoVersion=1.1.0.0
+VersionInfoVersion=1.1.1.0
 VersionInfoDescription=LeCat Study Assistant Installer
 VersionInfoProductName={#MyAppName}
 DefaultDirName={autopf}\{#MyAppName}
@@ -22,7 +22,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=dist
-OutputBaseFilename=LeCat-Setup-1.1.0
+OutputBaseFilename=LeCat-Setup-1.1.1
 SetupIconFile=assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
@@ -48,7 +48,7 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFile
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch LeCat"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch LeCat"; Flags: nowait postinstall
 
 [Code]
 procedure SHChangeNotify(wEventId: Integer; uFlags: Cardinal; dwItem1, dwItem2: Longint);

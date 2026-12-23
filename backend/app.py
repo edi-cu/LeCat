@@ -12,6 +12,8 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 import traceback
 import urllib.parse
 import urllib.request
@@ -1667,6 +1669,17 @@ class LeCatHandler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "status": updater.reset_download()})
             return
 
+        if path == "/api/update/install":
+            result = updater.install_downloaded_update()
+            self._json(200, {"ok": True, **result})
+            # The detached installer needs this process to close so it can replace LeCat.exe.
+            if os.name == "nt":
+                def _quit_for_installer() -> None:
+                    time.sleep(1.5)
+                    os._exit(0)
+                threading.Thread(target=_quit_for_installer, name="lecat-update-quit", daemon=True).start()
+            return
+
         if path == "/api/update/open-folder":
             folder = updater.updates_dir()
             _open_folder_in_explorer(folder, select_file=False)
@@ -2861,6 +2874,10 @@ def make_server(host: str = "127.0.0.1", port: int = 0, web_dir: Path | None = N
         pass
     try:
         cleanup_tts_cache_dir()
+    except Exception:
+        pass
+    try:
+        updater.cleanup_installed_update(retry_seconds=2.0)
     except Exception:
         pass
     return server

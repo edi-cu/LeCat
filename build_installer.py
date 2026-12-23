@@ -36,7 +36,7 @@ def main() -> int:
         return 1
     result = subprocess.run([iscc, str(ROOT / "installer.iss")], cwd=str(ROOT))
     if result.returncode == 0:
-        out = ROOT / "dist" / "LeCat-Setup-1.1.0.exe"
+        out = ROOT / "dist" / "LeCat-Setup-1.1.1.exe"
         print(f"ساخته شد: {out}")
     return result.returncode
 

@@ -1920,7 +1920,7 @@ function applySettingsUI() {
   const outDir = $('#about-output-dir');
   if (outDir) outDir.textContent = s.output_dir || '—';
   const ver = $('#about-version');
-  if (ver) ver.textContent = s.version || '1.1.0';
+  if (ver) ver.textContent = s.version || '1.1.1';
   const sidebarVer = $('#sidebar-version');
   if (sidebarVer && s.version) sidebarVer.textContent = `LeCat v${s.version}`;
   const testBadge = $('#test-build-badge');
@@ -6984,6 +6984,11 @@ async function deleteExamPlan(id) {
 
 /* ===================== Welcome, name & daily greeting ===================== */
 const WHATS_NEW_NOTES = {
+  '1.1.1': [
+    'نصب آپدیت از داخل برنامه با دکمه «نصب آپدیت»',
+    'پاک شدن خودکار فایل دانلودی آپدیت بعد از نصب',
+    'نمایش خوانا و راست‌به‌چپ توضیحات Release در پنجره آپدیت',
+  ],
   '1.1.0': [
     'آزمون‌های ترکیبی و حالت «از خودم بپرس» با تصحیح هوشمند',
     'استناد به منابع در پاسخ‌های گفتگو',
@@ -7126,7 +7131,7 @@ function stopUpdatePolling() {
 }
 
 function updateCurrentVersion() {
-  return (state.settings && state.settings.version) || '1.1.0';
+  return (state.settings && state.settings.version) || '1.1.1';
 }
 
 function renderUpdateAll() {
@@ -7135,6 +7140,19 @@ function renderUpdateAll() {
   if (modalBody) modalBody.innerHTML = html;
   const settingsBody = $('#settings-update-body');
   if (settingsBody) settingsBody.innerHTML = html;
+}
+
+function cleanReleaseNotes(raw) {
+  let s = String(raw || '').replace(/\r\n/g, '\n');
+  s = s.replace(/<br\s*\/?>/gi, '\n');
+  s = s.replace(/<li[^>]*>/gi, '\n- ');
+  s = s.replace(/<\/(p|div|li|h[1-6])>/gi, '\n');
+  s = s.replace(/<[^>]+>/g, '');
+  s = s.replace(/&rlm;|&lrm;/gi, '').replace(/&nbsp;/gi, ' ');
+  s = s.replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"').replace(/&#39;/gi, "'");
+  s = s.replace(/\n{3,}/g, '\n\n').trim();
+  return s;
 }
 
 function renderUpdateHTML() {
@@ -7159,28 +7177,41 @@ function renderUpdateHTML() {
       html += `<div class="muted">فایل پیشنهادی: ${escapeHtml(info.recommended_asset.name)}${info.recommended_asset.size ? ` (${formatBytes(info.recommended_asset.size)})` : ''}</div>`;
     }
   }
+  const installing = st.state === 'installing';
+  const finished = st.state === 'done' && !!st.path;
+  const installerPath = /\.(exe|msi)$/i.test(String(st.path || ''));
   html += '<div class="update-actions-row">';
-  html += `<button class="btn btn-soft btn-sm" data-upd-action="check" type="button">${info ? 'بررسی مجدد' : 'بررسی آپدیت'}</button>`;
-  if (info && info.update_available && info.recommended_asset) {
-    if (!downloading) html += '<button class="btn btn-primary btn-sm" data-upd-action="download" type="button">دانلود آپدیت</button>';
+  html += `<button class="btn btn-soft btn-sm" data-upd-action="check" type="button"${installing ? ' disabled' : ''}>${info ? 'بررسی مجدد' : 'بررسی آپدیت'}</button>`;
+  if (info && info.update_available && info.recommended_asset && !installing) {
+    if (!downloading && !finished) html += '<button class="btn btn-primary btn-sm" data-upd-action="download" type="button">دانلود آپدیت</button>';
     html += '<button class="btn btn-ghost btn-sm" data-upd-action="release" type="button">صفحه دانلود نسخه جدید</button>';
   }
   if (downloading) html += '<button class="btn btn-ghost btn-sm" data-upd-action="cancel" type="button">لغو دانلود</button>';
-  if (st.state === 'done' && st.path) html += '<button class="btn btn-soft btn-sm" data-upd-action="folder" type="button">نمایش پوشه فایل</button>';
+  if (finished) {
+    if (installerPath) html += '<button class="btn btn-primary btn-sm" data-upd-action="install" type="button">نصب آپدیت</button>';
+    html += '<button class="btn btn-soft btn-sm" data-upd-action="folder" type="button">نمایش پوشه فایل</button>';
+  }
   html += '</div>';
-  if (downloading || st.state === 'done' || st.state === 'error') {
+  if (downloading || st.state === 'done' || st.state === 'error' || installing) {
     const pct = Math.round(Number(st.percent) || 0);
-    html += `<div class="tts-progress"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`;
+    if (downloading || st.state === 'done') {
+      html += `<div class="tts-progress"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`;
+    }
     if (downloading) {
       html += `<div class="muted">در حال دانلود: ${faNum(pct)}٪ — ${formatBytes(st.downloaded_bytes || 0)} از ${formatBytes(st.total_bytes || 0)}${st.speed_bps ? ` • ${formatBytes(st.speed_bps)}/ثانیه` : ''}</div>`;
+    } else if (installing) {
+      html += '<div class="muted">در حال نصب آپدیت؛ برنامه بسته و دوباره باز می‌شود…</div>';
     } else if (st.state === 'done') {
-      html += `<div class="muted">دانلود کامل شد: <span class="ltr">${escapeHtml(st.path || '')}</span></div>`;
+      html += installerPath
+        ? '<div class="muted">دانلود کامل شد. برای نصب روی «نصب آپدیت» بزن؛ فایل دانلودی بعد از نصب خودکار پاک می‌شود.</div>'
+        : '<div class="muted">دانلود کامل شد، اما این فایل نصبی نیست (ZIP). برای نصب خودکار، نسخه‌ای را دانلود کن که فایل Setup دارد.</div>';
     } else if (st.state === 'error') {
       html += `<div class="tts-offline-error">دانلود ناموفق بود: ${escapeHtml(st.error || '')}</div>`;
     }
   }
   if (info && info.release_notes && info.update_available) {
-    html += `<div class="update-notes">${escapeHtml(info.release_notes)}</div>`;
+    const notesHtml = renderMarkdown(cleanReleaseNotes(info.release_notes));
+    html += `<div class="update-notes md" dir="rtl">${notesHtml}</div>`;
   }
   html += '</div>';
   return html;
@@ -7205,7 +7236,7 @@ function startUpdatePolling() {
       renderUpdateAll();
       if (st.state === 'done') {
         stopUpdatePolling();
-        toast('دانلود آپدیت کامل شد. فایل آپدیت در پوشه updates ذخیره شد.', 'ok');
+        toast('دانلود آپدیت کامل شد. برای نصب روی «نصب آپدیت» بزن.', 'ok');
       } else if (st.state === 'error') {
         stopUpdatePolling();
         toast(`دانلود آپدیت ناموفق بود: ${st.error || 'خطای نامشخص'}`, 'err');
@@ -7255,6 +7286,21 @@ async function handleUpdateAction(action) {
       state.updateStatus = data.status || {};
       renderUpdateAll();
     } catch (err) { toast(err.message, 'err'); }
+  } else if (action === 'install') {
+    const st = state.updateStatus || {};
+    if (!st.path) { toast('فایل آپدیت پیدا نشد.', 'err'); return; }
+    if (!/\.(exe|msi)$/i.test(String(st.path))) {
+      toast('این فایل نصبی نیست؛ لطفاً فایل Setup نسخه جدید را دانلود کن.', 'err');
+      return;
+    }
+    try {
+      await api('/api/update/install', { method: 'POST', body: { path: st.path } });
+      state.updateStatus = { ...st, state: 'installing' };
+      renderUpdateAll();
+      toast('نصب آپدیت شروع شد؛ برنامه بسته و دوباره باز می‌شود.', 'ok');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
   } else if (action === 'folder') {
     try { await api('/api/update/open-folder', { method: 'POST', body: {} }); } catch (err) { toast(err.message, 'err'); }
   }

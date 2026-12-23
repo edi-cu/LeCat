@@ -1227,6 +1227,11 @@ a:hover { text-decoration: underline; }
   max-height: 220px; overflow: auto; white-space: pre-wrap; background: var(--surface-2);
   border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 0.78rem;
 }
+.update-notes.md { white-space: normal; text-align: right; }
+.update-notes.md p { margin: 4px 0; }
+.update-notes.md ul, .update-notes.md ol { margin: 4px 0; padding-right: 20px; }
+.update-notes.md li { margin: 3px 0; }
+.update-notes.md h1, .update-notes.md h2, .update-notes.md h3 { margin: 6px 0 4px; font-size: 0.86rem; }
 .update-actions-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .plan-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .plan-fields .field { margin-bottom: 0; min-width: 0; display: flex; flex-direction: column; gap: 7px; }

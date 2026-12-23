@@ -8,7 +8,7 @@
 
 دستیار مطالعه‌ی فارسی، منبع‌محور و دسکتاپ — کتاب‌ها و جزوه‌هایت را به گفتگو، خلاصه، فلش‌کارت، آزمون، پادکست و ارائه تبدیل می‌کند.
 
-[![Version](https://img.shields.io/badge/version-1.1.0-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
+[![Version](https://img.shields.io/badge/version-1.1.1-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/edi-cu/LeCat/releases)
 [![Offline TTS](https://img.shields.io/badge/Offline_TTS-tiny--ava-35a06b?style=for-the-badge)](https://github.com/edi-cu/LeCat)
@@ -73,6 +73,10 @@
 <tr>
 <td align="right">🔄 <strong>تغییرات نسخه</strong></td>
 <td align="right">نمایش یک‌باره‌ی تغییرات هر نسخه بعد از آپدیت</td>
+</tr>
+<tr>
+<td align="right">⬇️ <strong>به‌روزرسانی از داخل برنامه</strong></td>
+<td align="right">بررسی بی‌صدای نسخه‌ی جدید در هر اجرا، دانلود فایل نصبی، دکمه‌ی «نصب آپدیت» و پاک‌سازی خودکار فایل دانلودی بعد از نصب</td>
 </tr>
 <tr>
 <td align="right">🔊 <strong>خواندن با صدا</strong></td>
@@ -200,5 +204,5 @@ build.py      ساخت فایل اجرایی
 ---
 
 <div align="center" dir="rtl">
-<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.1.0</sub>
+<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.1.1</sub>
 </div>

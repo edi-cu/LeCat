@@ -6,11 +6,15 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 
 from .config import APP_VERSION, data_dir
@@ -74,15 +78,17 @@ def _github_get(url: str, proxy: str = "", timeout: int = 12) -> dict:
 def _recommended_asset(assets: list[dict]) -> dict | None:
     def rank(asset: dict) -> tuple:
         name = str(asset.get("name") or "").lower()
-        score = 5
-        if name.endswith(".zip") and ("win" in name or "windows" in name):
+        score = 8
+        if name.endswith(".exe") and ("setup" in name or "installer" in name):
             score = 0
         elif name.endswith(".exe"):
             score = 1
-        elif name.endswith(".zip"):
-            score = 2
         elif name.endswith(".msi"):
+            score = 2
+        elif name.endswith(".zip") and ("win" in name or "windows" in name):
             score = 3
+        elif name.endswith(".zip"):
+            score = 4
         return (score, name)
 
     cleaned = [
@@ -339,3 +345,130 @@ def reset_download() -> dict:
             _dl_state.update(state="idle", filename="", downloaded_bytes=0, total_bytes=0,
                              percent=0.0, speed_bps=0.0, error="", path="", sha256="")
     return _status_copy()
+
+
+# --------------------------- install & cleanup ---------------------------
+
+def _pending_marker_path() -> Path:
+    return updates_dir() / "install_pending.json"
+
+
+def _try_cleanup_pending_install() -> bool:
+    marker = _pending_marker_path()
+    if not marker.exists():
+        return True
+    try:
+        info = json.loads(marker.read_text(encoding="utf-8"))
+    except Exception:
+        info = {}
+    ok = True
+    for key in ("runner_path", "downloaded_path"):
+        raw = str(info.get(key) or "").strip()
+        if not raw:
+            continue
+        p = Path(raw)
+        try:
+            if p.exists():
+                p.unlink()
+        except OSError:
+            ok = False
+    if ok:
+        try:
+            marker.unlink(missing_ok=True)
+        except OSError:
+            ok = False
+    return ok
+
+
+def cleanup_installed_update(retry_seconds: float = 0.0) -> None:
+    """Delete leftover installer runner/download files after an update install."""
+    try:
+        if _try_cleanup_pending_install() or retry_seconds <= 0:
+            return
+    except Exception:
+        return
+
+    def worker() -> None:
+        for _ in range(10):
+            time.sleep(max(0.5, float(retry_seconds)))
+            try:
+                if _try_cleanup_pending_install():
+                    return
+            except Exception:
+                return
+
+    threading.Thread(target=worker, name="lecat-update-cleanup", daemon=True).start()
+
+
+def install_downloaded_update() -> dict:
+    """Run the downloaded installer detached and remove the downloaded update file."""
+    with _dl_lock:
+        state = str(_dl_state.get("state") or "")
+        path_text = str(_dl_state.get("path") or "")
+    if state != "done" or not path_text:
+        raise ValueError("فایل آپدیت هنوز کامل دانلود نشده است.")
+    src = Path(path_text)
+    try:
+        src_resolved = src.resolve()
+        updates_root = updates_dir().resolve()
+    except OSError as exc:
+        raise ValueError("مسیر فایل آپدیت معتبر نیست.") from exc
+    if src_resolved.parent != updates_root or not src_resolved.exists():
+        raise ValueError("فایل آپدیت پیدا نشد یا کامل دانلود نشده است.")
+    suffix = src_resolved.suffix.lower()
+    if suffix not in (".exe", ".msi"):
+        raise ValueError("فایل دانلودی قابل نصب خودکار نیست؛ لطفاً فایل Setup نسخه جدید را دانلود کن.")
+
+    runner = Path(tempfile.gettempdir()) / f"LeCat-Installer-{uuid.uuid4().hex[:10]}{suffix}"
+    try:
+        shutil.copy2(src_resolved, runner)
+    except OSError as exc:
+        raise ValueError(f"آماده‌سازی فایل نصب ناموفق بود: {exc}") from exc
+
+    marker = _pending_marker_path()
+    try:
+        marker.write_text(json.dumps({
+            "runner_path": str(runner),
+            "downloaded_path": str(src_resolved),
+            "created_at": time.time(),
+        }, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+    if suffix == ".exe":
+        cmd = [str(runner), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+               "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"]
+    else:
+        cmd = ["msiexec.exe", "/i", str(runner), "/qn", "/norestart"]
+    flags = 0
+    if os.name == "nt":
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=flags,
+        )
+    except Exception as exc:
+        try:
+            runner.unlink(missing_ok=True)
+        except OSError:
+            pass
+        try:
+            marker.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise ValueError(f"اجرای نصب‌کننده ناموفق بود: {exc}") from exc
+
+    # The detached temp copy is used for installation; the downloaded file is no longer needed.
+    downloaded_removed = True
+    try:
+        src_resolved.unlink()
+    except OSError:
+        downloaded_removed = False
+    with _dl_lock:
+        _dl_state.update(state="installing", speed_bps=0.0, error="")
+    return {"installing": True, "downloaded_removed": downloaded_removed}

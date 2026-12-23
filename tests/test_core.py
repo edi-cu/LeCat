@@ -2973,12 +2973,15 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
                     {"id": 2, "name": "LeCat-1.2.0-win64.zip", "size": 123456,
                      "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.2.0/LeCat-1.2.0-win64.zip",
                      "digest": "sha256:abc"},
+                    {"id": 3, "name": "LeCat-Setup-1.2.0.exe", "size": 654321,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.2.0/LeCat-Setup-1.2.0.exe",
+                     "digest": "sha256:def"},
                 ],
             }
             res = updater.check_updates(force=True)
             self.assertTrue(res["update_available"])
             self.assertEqual(res["latest_version"], "1.2.0")
-            self.assertEqual(res["recommended_asset"]["name"], "LeCat-1.2.0-win64.zip")
+            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.2.0.exe")
             self.assertTrue(updater.is_newer("v1.2.0", "1.0.0"))
             self.assertFalse(updater.is_newer("v1.0.0", "1.0.0"))
 
@@ -3010,6 +3013,53 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
             self.assertEqual(saved.read_bytes(), payload)
             self.assertEqual(final["sha256"], digest)
             self.assertEqual(saved.parent, updater.updates_dir())
+
+            # Installer flow: setup exe is copied to a detached runner, launched silently,
+            # downloaded file is deleted immediately and leftover runner is cleaned on next start.
+            updater.reset_download()
+            setup_src = Path(self._tmp.name) / "LeCat-Setup-1.2.0.exe"
+            setup_payload = b"MZ-fake-installer-" * 500
+            setup_src.write_bytes(setup_payload)
+            updater.start_download(setup_src.as_uri(), "LeCat-Setup-1.2.0.exe", expected_size=len(setup_payload))
+            final2 = None
+            for _ in range(150):
+                final2 = updater.download_status()
+                if final2["state"] in ("done", "error"):
+                    break
+                time.sleep(0.03)
+            self.assertEqual(final2["state"], "done", final2)
+            downloaded_exe = Path(final2["path"])
+            launched = []
+            orig_popen = updater.subprocess.Popen
+
+            class FakeProc:
+                pid = 4242
+
+            def fake_popen(cmd, **kwargs):
+                launched.append((cmd, kwargs))
+                return FakeProc()
+
+            updater.subprocess.Popen = fake_popen  # type: ignore[assignment]
+            try:
+                installed = updater.install_downloaded_update()
+            finally:
+                updater.subprocess.Popen = orig_popen  # type: ignore[assignment]
+            self.assertTrue(installed["installing"])
+            self.assertTrue(installed["downloaded_removed"])
+            self.assertFalse(downloaded_exe.exists())
+            self.assertTrue(launched)
+            cmd = launched[0][0]
+            self.assertIn("/VERYSILENT", cmd)
+            self.assertTrue(str(cmd[0]).lower().endswith(".exe"))
+            marker = updater.updates_dir() / "install_pending.json"
+            self.assertTrue(marker.exists())
+            marker_info = json.loads(marker.read_text(encoding="utf-8"))
+            runner = Path(marker_info["runner_path"])
+            self.assertTrue(runner.exists())
+            self.assertEqual(updater.download_status()["state"], "installing")
+            updater.cleanup_installed_update(0)
+            self.assertFalse(runner.exists())
+            self.assertFalse(marker.exists())
         finally:
             updater._github_get = old_get
             updater._safe_download_url = old_safe
