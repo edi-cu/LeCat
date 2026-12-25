@@ -123,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     if not use_browser:
         os.environ.setdefault(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--autoplay-policy=no-user-gesture-required",
+            "--autoplay-policy=no-user-gesture-required --use-fake-ui-for-media-stream",
         )
         try:
             import webview  # type: ignore

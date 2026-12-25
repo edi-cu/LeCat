@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import secrets
 import time
 import urllib.error
 import urllib.request
@@ -642,6 +643,54 @@ class OpenAICompatClient:
         if "json" in mime.lower() or "text/" in mime.lower():
             raise GeminiError("این سرویس‌دهنده از تولید صدا پشتیبانی نمی‌کند.")
         return audio, mime.split(";")[0].strip() or "audio/mpeg"
+
+    def transcribe_audio(self, audio_bytes: bytes, mime: str = "audio/wav",
+                         filename: str = "speech.wav", model: str = "whisper-1",
+                         language: str = "fa") -> str:
+        """Transcribe speech through an OpenAI-compatible /audio/transcriptions endpoint."""
+        self._require_key()
+        if not audio_bytes:
+            raise GeminiError("فایل صوتی خالی است.")
+        boundary = "----LeCatVoice" + secrets.token_hex(12)
+        head = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="model"\r\n\r\n{model}\r\n'
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="language"\r\n\r\n{language}\r\n'
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="response_format"\r\n\r\njson\r\n'
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f"Content-Type: {mime or 'audio/wav'}\r\n\r\n"
+        ).encode("utf-8")
+        tail = f"\r\n--{boundary}--\r\n".encode("utf-8")
+        data = head + audio_bytes + tail
+        headers = {
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+            "User-Agent": DEFAULT_USER_AGENT,
+            "Authorization": f"Bearer {self.api_key}",
+        }
+        req = urllib.request.Request(
+            f"{self.base_url}/audio/transcriptions",
+            data=data,
+            headers=headers,
+            method="POST",
+        )
+        with self._open(req, model) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(body)
+        except json.JSONDecodeError:
+            # Some gateways return the raw transcript as plain text.
+            return body.strip()
+        if isinstance(parsed, dict):
+            if parsed.get("text") is not None:
+                return str(parsed.get("text") or "").strip()
+            err = parsed.get("error")
+            if err:
+                raise GeminiError(str(err.get("message") if isinstance(err, dict) else err))
+        return body.strip()
 
     def test_connection(self) -> str:
         contents = [{"role": "user", "parts": [{"text": "فقط بنویس: سلام"}]}]

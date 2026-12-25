@@ -22,6 +22,7 @@ from .config import APP_VERSION, data_dir
 UPDATE_REPO = "edi-cu/LeCat"
 RELEASES_API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
 RELEASES_PAGE = f"https://github.com/{UPDATE_REPO}/releases"
+RELEASE_DOWNLOAD_PREFIX = f"https://github.com/{UPDATE_REPO}/releases/download/"
 
 _CHECK_TTL = 300.0
 _check_lock = threading.Lock()
@@ -40,6 +41,7 @@ _dl_state = {
     "error": "",
     "path": "",
     "sha256": "",
+    "expected_sha256": "",
 }
 CHUNK_SIZE = 128 * 1024
 
@@ -198,13 +200,60 @@ def _safe_filename(name: str) -> str:
 
 
 def _safe_download_url(url: str) -> str:
-    parsed = urllib.parse.urlparse(str(url or "").strip())
-    host = (parsed.netloc or "").lower()
-    if parsed.scheme != "https" or not (
-        host == "github.com" or host.endswith(".github.com") or host.endswith("githubusercontent.com")
+    raw = str(url or "").strip()
+    parsed = urllib.parse.urlparse(raw)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("آدرس دانلود آپدیت معتبر نیست.") from exc
+    host = (parsed.hostname or "").lower()
+    path = urllib.parse.unquote(parsed.path or "")
+    if (
+        not raw.startswith(RELEASE_DOWNLOAD_PREFIX)
+        or parsed.scheme.lower() != "https"
+        or host != "github.com"
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+        or not path.startswith(f"/{UPDATE_REPO}/releases/download/")
+        or ".." in path.split("/")
     ):
         raise ValueError("آدرس دانلود آپدیت معتبر نیست.")
-    return parsed.geturl()
+    return raw
+
+
+def _safe_redirect_url(url: str) -> str:
+    raw = str(url or "").strip()
+    parsed = urllib.parse.urlparse(raw)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("آدرس هدایت دانلود آپدیت معتبر نیست.") from exc
+    host = (parsed.hostname or "").lower()
+    allowed_host = host == "github.com" or host.endswith(".githubusercontent.com")
+    if (
+        parsed.scheme.lower() != "https"
+        or not allowed_host
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+    ):
+        raise ValueError("آدرس هدایت دانلود آپدیت معتبر نیست.")
+    return raw
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        _safe_redirect_url(target)
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
+def _parse_sha256(digest: str) -> str:
+    text = str(digest or "").strip().lower()
+    if text.startswith("sha256:"):
+        text = text[len("sha256:"):]
+    return text if re.fullmatch(r"[0-9a-f]{64}", text) else ""
 
 
 def _status_copy() -> dict:
@@ -228,6 +277,10 @@ def _run_update_download(url: str, filename: str, expected_size: int = 0,
     dest = updates_dir() / filename
     part = updates_dir() / (filename + ".part")
     try:
+        download_url = _safe_download_url(url)
+        sha_expected = _parse_sha256(expected_sha256)
+        if not sha_expected:
+            raise RuntimeError("کد بررسی سلامت (sha256) برای این آپدیت در دسترس نیست؛ لطفاً فایل نصبی را دستی دانلود کن.")
         headers = {"User-Agent": "LeCat-Updater"}
         pos = part.stat().st_size if part.exists() else 0
         if expected_size and pos >= expected_size:
@@ -235,13 +288,16 @@ def _run_update_download(url: str, filename: str, expected_size: int = 0,
             part.unlink(missing_ok=True)
         if pos > 0:
             headers["Range"] = f"bytes={pos}-"
-        req = urllib.request.Request(_safe_download_url(url), headers=headers)
-        opener = urllib.request.build_opener()
+        req = urllib.request.Request(download_url, headers=headers)
+        opener = urllib.request.build_opener(_SafeRedirectHandler())
         if proxy:
             p = proxy if "://" in proxy else "http://" + proxy
             if not p.lower().startswith("socks"):
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": p, "https": p}))
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": p, "https": p}), _SafeRedirectHandler())
         with opener.open(req, timeout=60) as resp:
+            final_url = getattr(resp, "geturl", lambda: "")()
+            if final_url and final_url != download_url:
+                _safe_redirect_url(final_url)
             append = bool(pos and getattr(resp, "status", 200) == 206)
             if not append:
                 pos = 0
@@ -283,14 +339,15 @@ def _run_update_download(url: str, filename: str, expected_size: int = 0,
             for block in iter(lambda: fh.read(1024 * 1024), b""):
                 digest.update(block)
         file_sha = digest.hexdigest()
-        if expected_sha256 and file_sha.lower() != expected_sha256.lower():
+        if not sha_expected or file_sha.lower() != sha_expected.lower():
             part.unlink(missing_ok=True)
             raise RuntimeError("بررسی سلامت فایل آپدیت ناموفق بود.")
         os.replace(part, dest)
         with _dl_lock:
             _dl_state.update(state="done", downloaded_bytes=dest.stat().st_size,
                              total_bytes=dest.stat().st_size, percent=100.0,
-                             speed_bps=0.0, error="", path=str(dest), sha256=file_sha)
+                             speed_bps=0.0, error="", path=str(dest), sha256=file_sha,
+                             expected_sha256=sha_expected)
     except Exception as exc:
         with _dl_lock:
             _dl_state.update(state="error", error=str(exc) or "دانلود آپدیت ناموفق بود.", speed_bps=0.0)
@@ -304,18 +361,15 @@ def start_download(url: str, filename: str = "LeCat-Update.zip", expected_size: 
     global _dl_thread, _dl_cancel
     safe_url = _safe_download_url(url)
     name = _safe_filename(filename)
-    sha = ""
-    digest_text = str(digest or "").strip().lower()
-    if digest_text.startswith("sha256:"):
-        sha = digest_text[len("sha256:"):]
-    elif re.fullmatch(r"[0-9a-f]{64}", digest_text):
-        sha = digest_text
+    sha = _parse_sha256(digest)
+    if not sha:
+        raise ValueError("کد بررسی سلامت (sha256) برای این آپدیت در دسترس نیست؛ لطفاً فایل نصبی را دستی دانلود کن.")
     with _dl_lock:
         if _dl_thread is not None and _dl_thread.is_alive():
             return _status_copy()
         _dl_state.update(state="downloading", filename=name, downloaded_bytes=0,
                          total_bytes=max(0, int(expected_size or 0)), percent=0.0,
-                         speed_bps=0.0, error="", path="", sha256="")
+                         speed_bps=0.0, error="", path="", sha256="", expected_sha256=sha)
         try:
             part = updates_dir() / (name + ".part")
             if part.exists():
@@ -343,7 +397,8 @@ def reset_download() -> dict:
     with _dl_lock:
         if _dl_state.get("state") not in ("downloading", "starting"):
             _dl_state.update(state="idle", filename="", downloaded_bytes=0, total_bytes=0,
-                             percent=0.0, speed_bps=0.0, error="", path="", sha256="")
+                             percent=0.0, speed_bps=0.0, error="", path="", sha256="",
+                             expected_sha256="")
     return _status_copy()
 
 
@@ -405,8 +460,11 @@ def install_downloaded_update() -> dict:
     with _dl_lock:
         state = str(_dl_state.get("state") or "")
         path_text = str(_dl_state.get("path") or "")
+        expected_sha = _parse_sha256(_dl_state.get("expected_sha256") or _dl_state.get("sha256") or "")
     if state != "done" or not path_text:
         raise ValueError("فایل آپدیت هنوز کامل دانلود نشده است.")
+    if not expected_sha:
+        raise ValueError("کد بررسی سلامت (sha256) برای این آپدیت در دسترس نیست؛ لطفاً فایل نصبی را دستی دانلود کن.")
     src = Path(path_text)
     try:
         src_resolved = src.resolve()
@@ -415,6 +473,15 @@ def install_downloaded_update() -> dict:
         raise ValueError("مسیر فایل آپدیت معتبر نیست.") from exc
     if src_resolved.parent != updates_root or not src_resolved.exists():
         raise ValueError("فایل آپدیت پیدا نشد یا کامل دانلود نشده است.")
+    actual = hashlib.sha256()
+    try:
+        with open(src_resolved, "rb") as fh:
+            for block in iter(lambda: fh.read(1024 * 1024), b""):
+                actual.update(block)
+    except OSError as exc:
+        raise ValueError("خواندن فایل آپدیت برای بررسی سلامت ناموفق بود.") from exc
+    if actual.hexdigest().lower() != expected_sha.lower():
+        raise ValueError("بررسی سلامت فایل آپدیت پیش از نصب ناموفق بود؛ لطفاً فایل را دوباره دانلود کن.")
     suffix = src_resolved.suffix.lower()
     if suffix not in (".exe", ".msi"):
         raise ValueError("فایل دانلودی قابل نصب خودکار نیست؛ لطفاً فایل Setup نسخه جدید را دانلود کن.")

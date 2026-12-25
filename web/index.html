@@ -72,7 +72,7 @@
           <img src="/assets/logo-128.png" alt="">
           <p>هر کتاب یک ماجراجویی است؛ با LeCat قدم‌به‌قدم کشفش کن.</p>
         </div>
-        <div class="version" id="sidebar-version">LeCat v1.1.0</div>
+        <div class="version" id="sidebar-version">LeCat v1.2.0</div>
         <div class="test-build-badge" id="test-build-badge" hidden>نسخه آزمایشی</div>
       </div>
     </aside>
@@ -98,7 +98,9 @@
                 <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
               </span>
             </span>
-            <span id="theme-toggle-label">حالت تاریک</span>
+          </button>
+          <button class="chip-btn snow-toggle-btn" id="snow-toggle-btn" type="button" title="تم زمستانی (برف)" aria-label="تم زمستانی (برف)" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M20.66 7 3.34 17"/><path d="m9.5 4.5 2.5 2 2.5-2M9.5 19.5l2.5-2 2.5 2M4.2 10.7l3.2-.7-.6-3.2M19.8 13.3l-3.2.7.6 3.2M4.2 13.3l3.2.7-.6 3.2M19.8 10.7l-3.2-.7.6-3.2"/></svg>
           </button>
           <button class="chip-btn" id="status-chip" title="تنظیم سرویس هوش مصنوعی">
             <span class="dot"></span><span id="status-chip-text">بررسی وضعیت…</span>
@@ -135,6 +137,7 @@
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> گفتگوی جدید
           </button>
           <button class="btn btn-ghost btn-sm" id="interactive-mode-btn" type="button" title="یادگیری تعاملی: قدم‌به‌قدم با هم یک موضوع را یاد بگیریم">🎓 یادگیری تعاملی</button>
+          <button class="btn btn-ghost btn-sm voice-chat-btn" id="voice-chat-btn" type="button" title="گفتگوی صوتی زنده با LeCat">🎙️ ویس چت <span class="voice-beta">آزمایشی</span></button>
           <select id="session-select" class="select" title="گفتگوهای قبلی">
             <option value="">گفتگوهای قبلی…</option>
           </select>
@@ -151,7 +154,7 @@
           </div>
           <div class="messages" id="messages"></div>
           <div class="empty-chat" id="empty-chat">
-            <img src="/assets/logo-256.png" alt="LeCat" class="empty-logo">
+            <div class="empty-mascot" id="empty-chat-mascot" aria-hidden="true"></div>
             <h2>سلام! من LeCat هستم 🐱</h2>
             <p>یک منبع از کتابخانه انتخاب کن یا فقط سوالت را بپرس تا با هم یاد بگیریم.<br>یادگیری را با هم ساده و عمیق می‌کنیم.</p>
             <div class="suggestions" id="chat-suggestions">
@@ -173,6 +176,53 @@
               </button>
             </div>
             <div class="composer-hint">LeCat ممکن است اشتباه کند؛ پاسخ‌ها را با منبع خودت مقایسه کن.</div>
+          </div>
+
+          <!-- Voice chat stage (test feature) -->
+          <div class="voice-stage" id="voice-stage" data-state="idle" hidden>
+            <div class="voice-ambient" aria-hidden="true">
+              <span class="voice-aurora a1"></span>
+              <span class="voice-aurora a2"></span>
+              <span class="voice-aurora a3"></span>
+              <span class="voice-grid"></span>
+            </div>
+            <div class="voice-head">
+              <div class="voice-title">
+                <span class="voice-live-dot"></span>
+                <span>ویس چت LeCat</span>
+                <span class="voice-beta">آزمایشی</span>
+              </div>
+              <div class="voice-head-actions">
+                <button class="btn btn-ghost btn-sm voice-text-toggle" id="voice-text-toggle" type="button" aria-pressed="false" title="نمایش یا مخفی‌کردن متن گفتگو">📝 متن</button>
+                <button class="btn btn-ghost btn-sm" id="voice-close-btn" type="button" title="پایان مکالمه صوتی">✕ پایان</button>
+              </div>
+            </div>
+            <div class="voice-body">
+              <div class="voice-orb-wrap">
+                <div class="voice-orb" id="voice-orb" data-state="idle" aria-hidden="true">
+                  <div class="voice-halo"><span></span><span></span><span></span></div>
+                  <div class="voice-mascot" id="voice-mascot"></div>
+                </div>
+                <div class="voice-eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                <div class="voice-status" id="voice-status">گوش می‌دهم…</div>
+                <div class="voice-substatus" id="voice-substatus">هر وقت حرفت تمام شد، خودم جواب می‌دم.</div>
+              </div>
+              <div class="voice-live" id="voice-live" hidden>
+                <div class="voice-bubble voice-user" id="voice-heard" hidden></div>
+                <div class="voice-bubble voice-assistant" id="voice-reply" hidden></div>
+                <div class="voice-citations" id="voice-citations" hidden></div>
+              </div>
+            </div>
+            <div class="voice-controls">
+              <button class="voice-control-btn voice-interrupt-btn" id="voice-interrupt-btn" type="button" hidden>✋ قطع و صحبت</button>
+              <button class="voice-control-btn" id="voice-mute-btn" type="button">🎙️ قطع میکروفون</button>
+              <button class="voice-control-btn" id="voice-stt-settings-btn" type="button" hidden>⚙️ تنظیمات صدا</button>
+              <button class="voice-control-btn voice-end-btn" id="voice-main-btn" type="button">⏹ پایان ویس چت</button>
+            </div>
+            <form class="voice-type-form" id="voice-type-form" autocomplete="off">
+              <input id="voice-type-input" class="input" type="text" placeholder="اگر میکروفون در دسترس نبود، سوالت را اینجا بنویس…">
+              <button class="btn btn-primary btn-sm" type="submit">بفرست</button>
+            </form>
           </div>
         </div>
       </section>
@@ -896,12 +946,20 @@
                 </div>
                 <small class="muted">در خوش‌آمد روزانه و کنار پیام‌هایت در گفتگو نمایش داده می‌شود.</small>
               </div>
-              <div class="field" style="margin-bottom:0">
+              <div class="field">
                 <label for="font-size-select">اندازه متن برنامه</label>
                 <select id="font-size-select" class="select">
                   <option value="small">کوچک</option>
                   <option value="medium" selected>متوسط</option>
                   <option value="large">بزرگ</option>
+                </select>
+              </div>
+              <div class="field" style="margin-top:10px;margin-bottom:0">
+                <label for="cursor-pack-select">نشانگر موس</label>
+                <select id="cursor-pack-select" class="select">
+                  <option value="kitty">Kitty</option>
+                  <option value="klein">KleinCat</option>
+                  <option value="off">نشانگر پیش‌فرض سیستم</option>
                 </select>
               </div>
             </div>
@@ -921,7 +979,7 @@
                 </div>
               </div>
               <ul class="info-list">
-                <li><span>نسخه</span><span id="about-version">1.1.0</span></li>
+                <li><span>نسخه</span><span id="about-version">1.2.0</span></li>
                 <li><span>محل داده‌ها</span><span class="ltr path" id="about-data-dir">—</span></li>
                 <li><span>محل خروجی‌ها</span><span class="ltr path" id="about-output-dir">—</span></li>
               </ul>
@@ -1046,6 +1104,21 @@
               </div>
               <div class="tts-offline-error" id="tinyava-error" hidden></div>
             </div>
+            <div class="tts-offline-box" id="voice-stt-box">
+              <div class="tts-offline-head">
+                <strong>تشخیص گفتار ویس چت (آفلاین — Vosk فارسی)</strong>
+                <span class="tts-offline-status" id="voice-stt-status-text">نصب نشده — حدود ۶۰ مگابایت</span>
+              </div>
+              <small class="muted">تشخیص گفتار ویس چت کاملاً آفلاین و بدون اینترنت انجام می‌شود. مدل Vosk فارسی (حدود ۶۰ مگابایت) را یک‌بار دانلود کن؛ بعد از نصب، ویس چت بدون کلید و بدون محدودیت آماده است.</small>
+              <div class="tts-progress" id="voice-stt-progress" hidden><span id="voice-stt-progress-bar"></span></div>
+              <div class="tts-offline-meta" id="voice-stt-progress-text" hidden></div>
+              <div class="tts-offline-actions">
+                <button class="btn btn-soft btn-sm" id="voice-stt-download-btn" type="button">دانلود مدل آفلاین (حدود ۶۰ مگابایت)</button>
+                <button class="btn btn-ghost btn-sm" id="voice-stt-cancel-btn" type="button" hidden>لغو دانلود</button>
+                <button class="btn btn-danger-soft btn-sm" id="voice-stt-delete-btn" type="button" hidden>حذف مدل آفلاین</button>
+              </div>
+              <div class="tts-offline-error" id="voice-stt-error" hidden></div>
+            </div>
             <small class="muted appearance-autosave-note">تنظیمات این بخش خودکار ذخیره می‌شود.</small>
           </div>
         </div>
@@ -1119,6 +1192,11 @@
   <div class="toast-container" id="toast-container"></div>
   </div>
 
+  <script src="/lecat-voice.js"></script>
+  <script src="/cursor-packs.js"></script>
+  <script src="/cursor-theme.js"></script>
+  <script src="/custom-select.js"></script>
+  <script src="/snow-theme.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

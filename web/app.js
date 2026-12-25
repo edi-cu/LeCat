@@ -110,6 +110,8 @@ const state = {
   ttsPreviewUrl: '',
   ttsRequestSeq: 0,
   ttsDownloadTimer: null,
+  voiceSttStatus: null,
+  voiceSttTimer: null,
   tinyAvaWorker: null,
   tinyAvaReady: false,
   tinyAvaSeq: 0,
@@ -118,6 +120,7 @@ const state = {
   tinyAvaCurrent: null,
   autoSpeakTimer: null,
   ttsChunkFinish: null,
+  voiceChat: null,
   tinyAvaCache: new Map(),
   sessionSummary: '',
   sessionSummaryCount: 0,
@@ -751,6 +754,7 @@ function switchView(view) {
   if (viewChanged) {
     resetSpeakButtons();
     if (typeof stopPodcast === 'function') stopPodcast();
+    if (state.voiceChat && state.voiceChat.active && typeof closeVoiceChat === 'function') closeVoiceChat();
     closeStudioPanelsOnLeave();
     closeOutputGroupsOnLeave();
     playSound('nav');
@@ -800,6 +804,7 @@ function switchView(view) {
       if (currentProviderTab() === 'ollama') fetchOllamaModels(true).catch(() => {});
     }).catch(() => {});
     loadTtsStatus(true);
+    loadVoiceSttStatus(true);
     loadDataStats();
     loadOutputFiles();
   }
@@ -809,13 +814,47 @@ function switchView(view) {
 /* ===================== Theme ===================== */
 function updateThemeButton() {
   const dark = document.documentElement.dataset.theme === 'dark';
-  const label = $('#theme-toggle-label');
-  if (label) label.textContent = dark ? 'حالت روشن' : 'حالت تاریک';
   const btn = $('#theme-toggle-btn');
   if (btn) {
     btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
     btn.title = dark ? 'رفتن به حالت روشن' : 'رفتن به حالت تاریک';
+    btn.setAttribute('aria-label', btn.title);
   }
+}
+
+function updateSnowButton() {
+  const on = !!(window.LeCatSnow && window.LeCatSnow.isEnabled());
+  const btn = $('#snow-toggle-btn');
+  if (!btn) return;
+  btn.classList.toggle('active', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.title = on ? 'خاموش کردن تم زمستانی (برف)' : 'روشن کردن تم زمستانی (برف)';
+  btn.setAttribute('aria-label', btn.title);
+}
+
+async function toggleSnowTheme() {
+  if (!window.LeCatSnow) return;
+  const on = !window.LeCatSnow.isEnabled();
+  window.LeCatSnow.setEnabled(on, true);
+  updateSnowButton();
+  const btn = $('#snow-toggle-btn');
+  if (btn) {
+    btn.classList.remove('popping');
+    void btn.offsetWidth;
+    btn.classList.add('popping');
+    setTimeout(() => btn.classList.remove('popping'), 520);
+  }
+  try {
+    const data = await api('/api/settings', { method: 'POST', body: { snow_theme_enabled: on } });
+    if (data && data.settings) state.settings = data.settings;
+  } catch (err) {
+    window.LeCatSnow.setEnabled(!on, true);
+    updateSnowButton();
+    toast(err.message || 'ذخیره وضعیت تم زمستانی ناموفق بود.', 'err');
+    return;
+  }
+  toast(on ? 'تم زمستانی روشن شد ❄️' : 'تم زمستانی خاموش شد.', on ? 'ok' : '');
+  if (on && typeof window.LeCatSnow.showHint === 'function') window.LeCatSnow.showHint();
 }
 
 function setTheme(theme, persist = true) {
@@ -1051,6 +1090,8 @@ async function resetSettings() {
       localStorage.removeItem('lecat_setup_banner_never');
       localStorage.removeItem('lecat_sound_effects');
       localStorage.removeItem('lecat_daily_greeting');
+      localStorage.removeItem('lecat_cursor_pack');
+      localStorage.removeItem('lecat_snow_theme_v2');
     } catch (e) { /* ignore */ }
     state.reminderShownFor = null;
     state.dueBannerDismissed = false;
@@ -1878,6 +1919,14 @@ function applySettingsUI() {
   const fontSelect = $('#font-size-select');
   if (fontSelect) fontSelect.value = fontSize;
   applyFontSize(fontSize);
+  const serverCursorPack = ['kitty', 'klein', 'off'].includes(s.cursor_pack) ? s.cursor_pack : 'kitty';
+  if (window.LeCatCursor && window.LeCatCursor.getPack() !== serverCursorPack) {
+    window.LeCatCursor.setPack(serverCursorPack, false);
+  }
+  const cursorPackSelect = $('#cursor-pack-select');
+  if (cursorPackSelect) cursorPackSelect.value = serverCursorPack;
+  if (window.LeCatSnow) window.LeCatSnow.setEnabled(s.snow_theme_enabled !== false, false);
+  updateSnowButton();
   const reminderEnabled = $('#reminder-enabled');
   if (reminderEnabled) reminderEnabled.checked = !!s.reminder_enabled;
   state.reminderShownFor = s.reminder_shown_date || '';
@@ -1915,12 +1964,13 @@ function applySettingsUI() {
   const clearGammaBtn = $('#clear-gamma-key-btn');
   if (clearGammaBtn) clearGammaBtn.hidden = !s.has_gamma_key;
   renderTtsControls();
+  renderVoiceSttSettings();
   const dataDir = $('#about-data-dir');
   if (dataDir) dataDir.textContent = s.data_dir || '—';
   const outDir = $('#about-output-dir');
   if (outDir) outDir.textContent = s.output_dir || '—';
   const ver = $('#about-version');
-  if (ver) ver.textContent = s.version || '1.1.1';
+  if (ver) ver.textContent = s.version || '1.2.0';
   const sidebarVer = $('#sidebar-version');
   if (sidebarVer && s.version) sidebarVer.textContent = `LeCat v${s.version}`;
   const testBadge = $('#test-build-badge');
@@ -2702,6 +2752,7 @@ function focusMessage(index) {
 
 function resetChat() {
   resetSpeakButtons();
+  if (state.voiceChat && state.voiceChat.active && typeof closeVoiceChat === 'function') closeVoiceChat();
   state.currentSessionId = null;
   state.messages = [];
   state.sessionSummary = '';
@@ -3095,6 +3146,162 @@ async function deleteTinyAvaModel() {
     }
     await loadTtsStatus(true);
     toast('مدل صدای آفلاین حذف شد.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+/* ---------- voice chat STT (offline Vosk Persian) ---------- */
+async function loadVoiceSttStatus(force = false) {
+  try {
+    const data = await api('/api/voice/stt/status');
+    state.voiceSttStatus = {
+      engine: data.engine || 'browser',
+      local: data.local || {},
+    };
+  } catch (err) {
+    if (!state.voiceSttStatus) {
+      state.voiceSttStatus = {
+        engine: (state.settings && state.settings.voice_stt_engine) || 'browser',
+        local: { state: 'not_downloaded', installed: false },
+      };
+    }
+  }
+  renderVoiceSttSettings();
+  const local = (state.voiceSttStatus && state.voiceSttStatus.local) || {};
+  if (local.state === 'downloading') startVoiceSttPolling();
+}
+
+function renderVoiceSttSettings() {
+  const box = $('#voice-stt-box');
+  if (!box) return;
+  const local = (state.voiceSttStatus && state.voiceSttStatus.local) || {};
+  const installed = !!local.installed;
+  const downloading = local.state === 'downloading';
+  const error = local.error || '';
+  const statusEl = $('#voice-stt-status-text');
+  const dlBtn = $('#voice-stt-download-btn');
+  const cancelBtn = $('#voice-stt-cancel-btn');
+  const deleteBtn = $('#voice-stt-delete-btn');
+  const progress = $('#voice-stt-progress');
+  const progressBar = $('#voice-stt-progress-bar');
+  const progressText = $('#voice-stt-progress-text');
+  const errorEl = $('#voice-stt-error');
+  if (statusEl) {
+    statusEl.textContent = installed
+      ? 'نصب شده و آماده'
+      : (downloading ? 'در حال دانلود مدل…' : 'نصب نشده — حدود ۶۰ مگابایت');
+    statusEl.classList.toggle('ready', installed);
+  }
+  if (dlBtn) {
+    dlBtn.hidden = installed || downloading;
+    dlBtn.disabled = false;
+    dlBtn.textContent = error
+      ? 'تلاش دوباره برای دانلود (حدود ۶۰ مگابایت)'
+      : 'دانلود مدل آفلاین (حدود ۶۰ مگابایت)';
+  }
+  if (cancelBtn) cancelBtn.hidden = !downloading;
+  if (deleteBtn) deleteBtn.hidden = !installed;
+  if (progress) progress.hidden = !downloading;
+  if (progressBar && downloading) {
+    progressBar.style.width = `${Math.max(0, Math.min(100, Number(local.percent) || 0))}%`;
+  }
+  if (progressText) {
+    progressText.hidden = !downloading;
+    if (downloading) {
+      const pct = Math.round(Number(local.percent) || 0);
+      const done = formatBytes(Number(local.downloaded_bytes) || 0);
+      const total = formatBytes(Number(local.total_bytes) || 0);
+      const speed = formatTtsSpeed(local.speed_bps);
+      const file = local.current_file ? ` • ${local.current_file}` : '';
+      progressText.textContent = `${faNum(pct)}٪ — ${done} از ${total}${speed ? ` • ${speed}` : ''}${file}`;
+    }
+  }
+  if (errorEl) {
+    errorEl.hidden = !error || downloading;
+    errorEl.textContent = error ? `دانلود ناموفق بود: ${error}` : '';
+  }
+}
+
+function stopVoiceSttPolling() {
+  if (state.voiceSttTimer) {
+    clearInterval(state.voiceSttTimer);
+    state.voiceSttTimer = null;
+  }
+}
+
+function startVoiceSttPolling() {
+  if (state.voiceSttTimer) return;
+  state.voiceSttTimer = setInterval(async () => {
+    try {
+      const data = await api('/api/voice/stt/status');
+      if (!state.voiceSttStatus) state.voiceSttStatus = { engine: 'browser', local: {} };
+      const wasInstalled = !!(state.voiceSttStatus.local && state.voiceSttStatus.local.installed);
+      const local = data.local || {};
+      state.voiceSttStatus.local = local;
+      state.voiceSttStatus.engine = data.engine || state.voiceSttStatus.engine;
+      renderVoiceSttSettings();
+      if (local.installed && !wasInstalled) {
+        stopVoiceSttPolling();
+        await loadVoiceSttStatus(true);
+        toast('مدل تشخیص گفتار آفلاین (Vosk) نصب شد. حالا حالت آفلاین آماده است.', 'ok');
+        return;
+      }
+      if (local.state !== 'downloading') {
+        stopVoiceSttPolling();
+        if (local.state === 'error') {
+          toast(`دانلود مدل آفلاین ناموفق بود: ${local.error || 'خطای نامشخص'}`, 'err');
+        }
+        renderVoiceSttSettings();
+      }
+    } catch (err) { /* keep polling */ }
+  }, 600);
+}
+
+async function startVoiceSttDownload() {
+  const btn = $('#voice-stt-download-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api('/api/voice/stt/download', { method: 'POST', body: {} });
+    if (!state.voiceSttStatus) state.voiceSttStatus = { engine: 'browser', local: {} };
+    state.voiceSttStatus.local = data.local || {};
+    renderVoiceSttSettings();
+    startVoiceSttPolling();
+    toast('دانلود مدل تشخیص گفتار آفلاین شروع شد.');
+  } catch (err) {
+    toast(err.message, 'err');
+    renderVoiceSttSettings();
+  }
+}
+
+async function cancelVoiceSttDownload() {
+  try {
+    const data = await api('/api/voice/stt/cancel', { method: 'POST', body: {} });
+    stopVoiceSttPolling();
+    if (!state.voiceSttStatus) state.voiceSttStatus = { engine: 'browser', local: {} };
+    state.voiceSttStatus.local = data.local || {};
+    renderVoiceSttSettings();
+    toast('دانلود مدل آفلاین لغو شد. برای ادامه دوباره دکمه دانلود را بزن.');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
+async function deleteVoiceSttModel() {
+  const ok = await confirmDialog(
+    'حذف مدل تشخیص گفتار آفلاین',
+    'مدل آفلاین Vosk (حدود ۱۳۸ مگابایت روی دیسک) از این دستگاه حذف شود؟',
+    'حذف کن'
+  );
+  if (!ok) return;
+  try {
+    const data = await api('/api/voice/stt/delete', { method: 'POST', body: {} });
+    stopVoiceSttPolling();
+    if (!state.voiceSttStatus) state.voiceSttStatus = { engine: 'browser', local: {} };
+    state.voiceSttStatus.local = data.local || {};
+    try { await loadSettings(); } catch (e) { /* ignore */ }
+    renderVoiceSttSettings();
+    toast('مدل تشخیص گفتار آفلاین حذف شد.', 'ok');
   } catch (err) {
     toast(err.message, 'err');
   }
@@ -3556,18 +3763,18 @@ function renderAttachedSources() {
   });
 }
 
-async function sendMessage(textFromInput) {
-  if (state.sending) return;
+async function sendMessage(textFromInput, opts = {}) {
+  if (state.sending) return false;
   const input = $('#chat-input');
   const text = (textFromInput ?? input.value).trim();
-  if (!text) return;
+  if (!text) return false;
   const needsKey = state.settings
     ? (state.settings.needs_key !== undefined ? state.settings.needs_key : state.settings.provider !== 'ollama')
     : true;
   if (!state.settings || (needsKey && !state.settings.has_key)) {
     toast('برای گفتگو ابتدا کلید API را در تنظیمات وارد کن.', 'err');
     openProviderSettings();
-    return;
+    return false;
   }
   state.sending = true;
   playSound('send');
@@ -3607,6 +3814,7 @@ async function sendMessage(textFromInput) {
         message: text,
         source_ids: sourceIds,
         interactive: !!state.interactiveMode,
+        voice: !!opts.voice,
       }),
     });
     if (!res.ok) {
@@ -3652,6 +3860,9 @@ async function sendMessage(textFromInput) {
           assistantMsg.content = streamText;
           bubble.innerHTML = renderMarkdown(streamText) + '<span class="typing-cursor"></span>';
           scrollChat();
+          if (typeof opts.onDelta === 'function') {
+            try { opts.onDelta(streamText); } catch (e) { /* ignore */ }
+          }
         } else if (evt.type === 'status') {
           if (!streamText) {
             statusActive = true;
@@ -3671,8 +3882,12 @@ async function sendMessage(textFromInput) {
     bubble.appendChild(createSpeakButton(() => assistantMsg.content));
     const citationEl = createCitationList(assistantMsg.citations || []);
     if (citationEl) bubble.appendChild(citationEl);
-    if (autoReadEnabled()) autoSpeakText(assistantMsg.content, { requireAutoRead: true });
+    if (!opts.voice && autoReadEnabled()) autoSpeakText(assistantMsg.content, { requireAutoRead: true });
     finished = true;
+    if (typeof opts.onDone === 'function') {
+      try { opts.onDone(assistantMsg.content, assistantMsg.citations || []); } catch (e) { /* ignore */ }
+    }
+    return true;
   } catch (err) {
     finished = false; // stream ended abruptly or silently; no 'done' event received
     // Remove the empty assistant placeholder if nothing was received.
@@ -3684,6 +3899,10 @@ async function sendMessage(textFromInput) {
     if (err.needsKey || (err.message && (err.message.includes('کلید API') || err.message.includes('کلید تنظیم نشده')))) {
       openProviderSettings();
     }
+    if (typeof opts.onError === 'function') {
+      try { opts.onError(err); } catch (e) { /* ignore */ }
+    }
+    return false;
   } finally {
     if (thinkingTimer) { clearInterval(thinkingTimer); thinkingTimer = null; }
     state.sending = false;
@@ -3694,8 +3913,873 @@ async function sendMessage(textFromInput) {
       maybeAutoSummarize();
     }
     scrollChat();
-    input.focus();
+    if (!(state.voiceChat && state.voiceChat.active)) input.focus();
   }
+}
+
+/* ===================== Voice Chat (1.2.0 experimental) ===================== */
+const VOICE_VAD = {
+  silenceMs: 900,
+  minVoiceMs: 220,
+  maxUtterMs: 16000,
+  prerollSec: 0.32,
+  minThreshold: 0.018,
+  maxThreshold: 0.055,
+};
+
+function ensureVoiceChat() {
+  if (!state.voiceChat) {
+    state.voiceChat = {
+      active: false,
+      muted: false,
+      status: 'idle',
+      starting: false,
+      capture: null,
+      captureSeq: 0,
+      turnActive: false,
+      turnDone: true,
+      turnSeq: 0,
+      interruptedTurn: null,
+      pendingTurn: null,
+      replyRaw: '',
+      speechCursor: 0,
+      speechQueue: [],
+      speechGeneration: 0,
+      speechPumpGen: 0,
+      audio: null,
+      audioUrl: '',
+      audioFinish: null,
+      restartTimer: null,
+      ttsErrorShown: false,
+      showText: false,
+      mascot: null,
+      mascotTimer: null,
+    };
+  }
+  return state.voiceChat;
+}
+
+function voiceBlobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = String(reader.result || '');
+      const idx = value.indexOf(',');
+      resolve(idx >= 0 ? value.slice(idx + 1) : value);
+    };
+    reader.onerror = () => reject(new Error('خواندن صدای ضبط‌شده ناموفق بود.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function updateVoiceLiveVisibility() {
+  const vc = ensureVoiceChat();
+  const box = $('#voice-live');
+  if (!box) return;
+  const anyVisible = ['#voice-heard', '#voice-reply', '#voice-citations'].some((sel) => {
+    const el = $(sel);
+    return el && !el.hidden;
+  });
+  const show = !!(vc.showText && anyVisible);
+  box.hidden = !show;
+  const stage = $('#voice-stage');
+  if (stage) stage.classList.toggle('has-live', show);
+}
+
+function toggleVoiceText() {
+  const vc = ensureVoiceChat();
+  vc.showText = !vc.showText;
+  const btn = $('#voice-text-toggle');
+  if (btn) btn.setAttribute('aria-pressed', vc.showText ? 'true' : 'false');
+  updateVoiceLiveVisibility();
+  const box = $('#voice-live');
+  if (box && vc.showText) box.scrollTop = box.scrollHeight;
+}
+
+function updateVoiceHeard(text, interim = false) {
+  const el = $('#voice-heard');
+  if (!el) return;
+  const value = String(text || '').trim();
+  if (!value) {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('voice-interim');
+  } else {
+    el.hidden = false;
+    el.textContent = value;
+    el.classList.toggle('voice-interim', !!interim);
+  }
+  const box = $('#voice-live');
+  if (box) box.scrollTop = box.scrollHeight;
+  updateVoiceLiveVisibility();
+}
+
+function updateVoiceReply(text, visible = true) {
+  const el = $('#voice-reply');
+  if (!el) return;
+  const value = String(text || '').trim();
+  if (!value || !visible) {
+    el.hidden = true;
+    el.textContent = '';
+  } else {
+    el.hidden = false;
+    el.textContent = value;
+  }
+  const box = $('#voice-live');
+  if (box) box.scrollTop = box.scrollHeight;
+  updateVoiceLiveVisibility();
+}
+
+function updateVoiceCitations(citations) {
+  const el = $('#voice-citations');
+  if (!el) return;
+  const list = Array.isArray(citations) ? citations : [];
+  if (!list.length) {
+    el.hidden = true;
+    el.textContent = '';
+  } else {
+    el.hidden = false;
+    el.textContent = `📚 ${faNum(list.length)} مورد از منابع منبع‌محور استناد شد`;
+  }
+  updateVoiceLiveVisibility();
+}
+
+function ensureVoiceMascot() {
+  const vc = ensureVoiceChat();
+  if (vc.mascot) return vc.mascot;
+  const el = $('#voice-mascot');
+  if (!el || !window.LeCatVoice || typeof window.LeCatVoice.create !== 'function') return null;
+  try {
+    vc.mascot = window.LeCatVoice.create(el);
+  } catch (err) {
+    vc.mascot = null;
+  }
+  return vc.mascot;
+}
+
+function stopVoiceMascotPulse() {
+  const vc = ensureVoiceChat();
+  if (vc.mascotTimer) {
+    clearInterval(vc.mascotTimer);
+    vc.mascotTimer = null;
+  }
+}
+
+function syncVoiceMascot(statusName) {
+  const vc = ensureVoiceChat();
+  const mascot = ensureVoiceMascot();
+  if (!mascot) return;
+  const stage = $('#voice-stage');
+  const applyLevel = (value) => {
+    const v = Math.max(0, Math.min(1, Number(value) || 0));
+    try { mascot.setLevel(v); } catch (err) { /* ignore */ }
+    if (stage) stage.style.setProperty('--v-level', v.toFixed(2));
+  };
+  const map = {
+    listening: 'listening',
+    hearing: 'listening',
+    thinking: 'thinking',
+    speaking: 'speaking',
+    error: 'idle',
+    muted: 'idle',
+    idle: 'idle',
+  };
+  const stateName = map[statusName] || 'idle';
+  try { mascot.setState(stateName); } catch (err) { /* ignore */ }
+  if (statusName !== 'listening' && statusName !== 'hearing' && statusName !== 'speaking') {
+    stopVoiceMascotPulse();
+    applyLevel(0);
+    return;
+  }
+  if (vc.mascotTimer) return;
+  let tick = 0;
+  vc.mascotTimer = setInterval(() => {
+    if (!vc.active || !vc.mascot) return;
+    let level = 0;
+    if (vc.status === 'hearing') {
+      tick += 0.11;
+      level = 0.32 + Math.abs(Math.sin(tick * 2.6)) * 0.55;
+    } else if (vc.status === 'speaking') {
+      tick += 0.16;
+      level = 0.34 + Math.abs(Math.sin(tick * 2.9)) * 0.58;
+    } else if (vc.status === 'listening') {
+      tick += 0.05;
+      level = 0.06 + Math.abs(Math.sin(tick * 1.3)) * 0.08;
+    }
+    applyLevel(level);
+  }, 70);
+}
+
+function setVoiceStatus(name, title, sub) {
+  const vc = ensureVoiceChat();
+  vc.status = name;
+  const orb = $('#voice-orb');
+  const stateName = {
+    listening: 'listening',
+    hearing: 'listening',
+    thinking: 'thinking',
+    speaking: 'speaking',
+    error: 'error',
+    muted: 'muted',
+    idle: 'idle',
+  }[name] || 'idle';
+  if (orb) orb.dataset.state = stateName;
+  const stage = $('#voice-stage');
+  if (stage) {
+    stage.dataset.state = name || stateName;
+    if (name !== 'speaking' && name !== 'hearing') stage.style.setProperty('--v-level', '0');
+  }
+  const titleEl = $('#voice-status');
+  if (titleEl && title !== undefined) titleEl.textContent = title;
+  const subEl = $('#voice-substatus');
+  if (subEl && sub !== undefined) subEl.textContent = sub;
+  const interrupt = $('#voice-interrupt-btn');
+  if (interrupt) interrupt.hidden = name !== 'speaking';
+  const muteBtn = $('#voice-mute-btn');
+  if (muteBtn) {
+    muteBtn.hidden = name === 'speaking';
+    muteBtn.textContent = name === 'error'
+      ? '🔄 تلاش دوباره'
+      : (vc.muted ? '🎙️ روشن‌کردن میکروفون' : '🎙️ قطع میکروفون');
+  }
+  const sttSettingsBtn = $('#voice-stt-settings-btn');
+  if (sttSettingsBtn) sttSettingsBtn.hidden = name !== 'error';
+  syncVoiceMascot(name);
+}
+
+function cancelVoiceRestart() {
+  const vc = ensureVoiceChat();
+  if (vc.restartTimer) {
+    clearTimeout(vc.restartTimer);
+    vc.restartTimer = null;
+  }
+}
+
+function stopVoiceAudio() {
+  const vc = ensureVoiceChat();
+  const audio = vc.audio;
+  vc.audio = null;
+  if (audio) {
+    audio.lecatSilentStop = true;
+    try { audio.onended = null; audio.onerror = null; audio.pause(); audio.currentTime = 0; audio.src = ''; } catch (e) { /* ignore */ }
+  }
+  if (vc.audioUrl) {
+    try { URL.revokeObjectURL(vc.audioUrl); } catch (e) { /* ignore */ }
+    vc.audioUrl = '';
+  }
+  if (vc.audioFinish) {
+    const finish = vc.audioFinish;
+    vc.audioFinish = null;
+    try { finish(); } catch (e) { /* ignore */ }
+  }
+}
+
+function stopVoiceSpeech() {
+  const vc = ensureVoiceChat();
+  vc.speechGeneration += 1;
+  vc.speechPumpGen = 0;
+  vc.speechQueue = [];
+  stopVoiceAudio();
+}
+
+function stopVoiceCapture() {
+  const vc = ensureVoiceChat();
+  vc.captureSeq += 1;
+  const cap = vc.capture;
+  vc.capture = null;
+  if (!cap) return;
+  try { cap.processor.onaudioprocess = null; } catch (e) { /* ignore */ }
+  try { cap.source.disconnect(); } catch (e) { /* ignore */ }
+  try { cap.processor.disconnect(); } catch (e) { /* ignore */ }
+  try { cap.silentGain.disconnect(); } catch (e) { /* ignore */ }
+  try { cap.stream.getTracks().forEach((track) => { try { track.stop(); } catch (e) { /* ignore */ } }); } catch (e) { /* ignore */ }
+  try { const closed = cap.ctx.close(); if (closed && closed.catch) closed.catch(() => {}); } catch (e) { /* ignore */ }
+}
+
+function synthVoiceAudioBlob(text, gen) {
+  const vc = ensureVoiceChat();
+  const engine = getEffectiveTtsEngine();
+  const voice = getSelectedVoice(engine);
+  const run = async () => {
+    if (gen !== vc.speechGeneration) throw new Error('cancelled');
+    if (engine === 'tinyava') {
+      return getTinyAvaWavBlob(text, voice, state.ttsRequestSeq);
+    }
+    const data = await api('/api/tts', { method: 'POST', body: { text, engine, voice } });
+    if (gen !== vc.speechGeneration) throw new Error('cancelled');
+    return base64ToBlob(data.audio_base64, data.mime || 'audio/mpeg');
+  };
+  return run();
+}
+
+function playVoiceAudioBlob(blob, gen) {
+  const vc = ensureVoiceChat();
+  return new Promise((resolve, reject) => {
+    if (gen !== vc.speechGeneration || !vc.active) { resolve(); return; }
+    stopVoiceAudio();
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    vc.audio = audio;
+    vc.audioUrl = url;
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      if (vc.audio === audio) vc.audio = null;
+      if (vc.audioUrl === url) vc.audioUrl = '';
+      if (vc.audioFinish === finishRef) vc.audioFinish = null;
+      try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+      if (err) reject(err); else resolve();
+    };
+    const finishRef = () => finish(null);
+    vc.audioFinish = finishRef;
+    audio.onended = () => finish(null);
+    audio.onerror = () => finish(new Error('پخش صدای پاسخ ناموفق بود.'));
+    const played = audio.play();
+    if (played && played.catch) {
+      played.catch((err) => {
+        if (audio.lecatSilentStop || gen !== vc.speechGeneration) { finish(null); return; }
+        finish(err || new Error('پخش صدا ناموفق بود.'));
+      });
+    }
+  });
+}
+
+function ensureVoiceSpeechPump() {
+  const vc = ensureVoiceChat();
+  if (vc.speechPumpGen) return;
+  const gen = vc.speechGeneration;
+  vc.speechPumpGen = gen;
+  let prefetched = null; // {promise}
+  const startSynth = (text) => {
+    const p = synthVoiceAudioBlob(text, gen);
+    p.catch(() => {});
+    return p;
+  };
+  (async () => {
+    try {
+      while (gen === vc.speechGeneration && vc.speechPumpGen === gen && (vc.speechQueue.length || prefetched)) {
+        let current;
+        if (prefetched) {
+          current = prefetched;
+          prefetched = null;
+        } else {
+          const text = vc.speechQueue.shift();
+          if (!text) break;
+          current = { promise: startSynth(text) };
+        }
+        if (vc.speechQueue.length && !prefetched) {
+          const nextText = vc.speechQueue.shift();
+          prefetched = { promise: startSynth(nextText) };
+        }
+        let blob;
+        try {
+          blob = await current.promise;
+        } catch (err) {
+          if (gen !== vc.speechGeneration) break;
+          if (err && err.message === 'cancelled') break;
+          if (!vc.ttsErrorShown) {
+            vc.ttsErrorShown = true;
+            toast(`پخش صدای پاسخ ناموفق بود: ${(err && err.message) || 'خطای نامشخص'}`, 'err');
+          }
+          continue;
+        }
+        if (gen !== vc.speechGeneration || vc.speechPumpGen !== gen || !vc.active) break;
+        setVoiceStatus('speaking', 'دارم جواب می‌دم…', 'برای قطع، «✋ قطع و صحبت» یا دکمه قطع میکروفون را بزن.');
+        try {
+          await playVoiceAudioBlob(blob, gen);
+        } catch (err) {
+          if (gen !== vc.speechGeneration) break;
+          if (!vc.ttsErrorShown) {
+            vc.ttsErrorShown = true;
+            toast(`پخش صدای پاسخ ناموفق بود: ${(err && err.message) || 'خطای نامشخص'}`, 'err');
+          }
+        }
+        if (gen !== vc.speechGeneration || vc.speechPumpGen !== gen || !vc.active) break;
+        if (vc.speechQueue.length && !prefetched) {
+          const nextText = vc.speechQueue.shift();
+          prefetched = { promise: startSynth(nextText) };
+        }
+      }
+    } finally {
+      if (vc.speechPumpGen === gen) {
+        vc.speechPumpGen = 0;
+        if (vc.speechQueue.length && vc.speechGeneration === gen && vc.active) {
+          ensureVoiceSpeechPump();
+        } else {
+          maybeVoiceTurnComplete();
+        }
+      }
+    }
+  })();
+}
+
+function enqueueVoiceSentence(segment) {
+  const vc = ensureVoiceChat();
+  let plain = '';
+  try { plain = markdownToPlainText(String(segment || '')); } catch (e) { plain = String(segment || ''); }
+  plain = plain.replace(/\s+/g, ' ').trim();
+  if (!plain || plain.length < 2) return;
+  if (!/[A-Za-z0-9\u0600-\u06FF]/.test(plain)) return;
+  vc.speechQueue.push(plain);
+  ensureVoiceSpeechPump();
+}
+
+function feedVoiceSpeech(fullText) {
+  const vc = ensureVoiceChat();
+  const raw = String(fullText || '');
+  let cursor = vc.speechCursor || 0;
+  if (cursor > raw.length) cursor = 0;
+  const endChars = '.!?؟…؛;';
+  for (let i = cursor; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === '\n') {
+      enqueueVoiceSentence(raw.slice(cursor, i));
+      cursor = i + 1;
+      continue;
+    }
+    if (endChars.includes(ch)) {
+      let j = i + 1;
+      while (j < raw.length && /[»”"')\]]/.test(raw[j])) j += 1;
+      if (j < raw.length && /\s/.test(raw[j])) {
+        enqueueVoiceSentence(raw.slice(cursor, j));
+        cursor = j;
+        i = j - 1;
+      }
+    }
+  }
+  vc.speechCursor = cursor;
+}
+
+function flushVoiceSpeech(fullText) {
+  const vc = ensureVoiceChat();
+  const raw = String(fullText || '');
+  const cursor = Math.min(vc.speechCursor || 0, raw.length);
+  const rest = raw.slice(cursor).trim();
+  vc.speechCursor = raw.length;
+  if (rest) enqueueVoiceSentence(rest);
+}
+
+function maybeVoiceTurnComplete() {
+  const vc = ensureVoiceChat();
+  if (!vc.active) return;
+  if (!vc.turnDone) return;
+  if (vc.speechPumpGen || vc.speechQueue.length) return;
+  if (vc.pendingTurn) {
+    const pending = vc.pendingTurn;
+    vc.pendingTurn = null;
+    submitVoiceTurn(pending);
+    return;
+  }
+  if (vc.muted) {
+    setVoiceStatus('muted', 'میکروفون قطع است', 'برای ادامه دکمه «روشن‌کردن میکروفون» را بزن.');
+    return;
+  }
+  if (vc.status === 'error') return;
+  vc.turnActive = false;
+  if (vc.capture || vc.starting) return;
+  if (vc.restartTimer) return;
+  cancelVoiceRestart();
+  setVoiceStatus('listening', 'گوش می‌دهم…', 'هر وقت حرفت تمام شد، خودم جواب می‌دم.');
+  vc.restartTimer = setTimeout(() => {
+    vc.restartTimer = null;
+    if (!vc.active || vc.muted) return;
+    if (vc.turnActive || vc.capture || vc.starting) return;
+    if (vc.speechPumpGen || vc.speechQueue.length) return;
+    if (vc.status === 'error') return;
+    startVoiceListening();
+  }, 280);
+}
+
+async function startVoiceListening() {
+  return startBackendVoiceListening();
+}
+
+async function startBackendVoiceListening() {
+  const vc = ensureVoiceChat();
+  if (!vc.active || vc.muted || vc.turnActive || vc.capture || vc.starting) return;
+  if (vc.speechPumpGen || vc.speechQueue.length) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setVoiceStatus('error', 'میکروفون در دسترس نیست', 'این محیط از ضبط صدا پشتیبانی نمی‌کند؛ LeCat را در مرورگر Edge یا Chrome باز کن.');
+    return;
+  }
+  cancelVoiceRestart();
+  try {
+    const st = await api('/api/voice/stt/status');
+    if (!vc.active || vc.muted || vc.turnActive) return;
+    const local = st.local || {};
+    if (!local.installed) {
+      if (local.state === 'downloading') {
+        setVoiceStatus('error', 'مدل آفلاین در حال دانلود است', 'در تنظیمات، بخش «مدیریت صداها»، پیشرفت دانلود را ببین و بعد از پایان دوباره تلاش کن.');
+      } else {
+        setVoiceStatus('error', 'مدل آفلاین آماده نیست', 'در تنظیمات، بخش «مدیریت صداها»، مدل تشخیص گفتار آفلاین (Vosk) را دانلود کن.');
+      }
+      return;
+    }
+  } catch (err) {
+    if (!vc.active) return;
+    setVoiceStatus('error', 'بررسی مدل آفلاین ناموفق بود', 'ارتباط با سرور LeCat برقرار نشد؛ دوباره تلاش کن.');
+    return;
+  }
+  vc.starting = true;
+  const token = ++vc.captureSeq;
+  setVoiceStatus('listening', 'گوش می‌دهم…', 'هر وقت حرفت تمام شد، خودم جواب می‌دم.');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (err) {
+    vc.starting = false;
+    if (token !== vc.captureSeq || !vc.active) return;
+    const name = err && err.name;
+    let msg = 'میکروفون در دسترس نیست؛ اتصال میکروفون و دسترسی برنامه را بررسی کن.';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      msg = 'دسترسی میکروفون داده نشد؛ اجازه میکروفون را در تنظیمات ویندوز برای LeCat فعال کن.';
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      msg = 'میکروفونی پیدا نشد؛ یک میکروفون وصل کن و دوباره تلاش کن.';
+    } else if (name === 'NotReadableError') {
+      msg = 'میکروفون توسط برنامه دیگری در حال استفاده است.';
+    }
+    setVoiceStatus('error', 'میکروفون باز نشد', msg);
+    return;
+  }
+  if (!vc.active || vc.muted || vc.turnActive || token !== vc.captureSeq) {
+    vc.starting = false;
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+    return;
+  }
+  let ctx;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    try { ctx = new AudioCtx({ sampleRate: 16000 }); } catch (e) { ctx = new AudioCtx(); }
+  } catch (err) {
+    vc.starting = false;
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+    setVoiceStatus('error', 'پردازش صدا پشتیبانی نمی‌شود', 'مرورگر یا WebView فعلی اجازه پردازش صدای میکروفون را نمی‌دهد.');
+    return;
+  }
+  try { if (ctx.state === 'suspended') await ctx.resume(); } catch (e) { /* ignore */ }
+  vc.starting = false;
+  if (!vc.active || vc.muted || vc.turnActive || token !== vc.captureSeq) {
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+    try { ctx.close(); } catch (e) { /* ignore */ }
+    return;
+  }
+  const source = ctx.createMediaStreamSource(stream);
+  const processor = ctx.createScriptProcessor(2048, 1, 1);
+  const silentGain = ctx.createGain();
+  silentGain.gain.value = 0;
+  source.connect(processor);
+  processor.connect(silentGain);
+  silentGain.connect(ctx.destination);
+  const cap = { stream, ctx, source, processor, silentGain };
+  vc.capture = cap;
+
+  const frameDurMs = (2048 / ctx.sampleRate) * 1000;
+  const ringMax = Math.max(3, Math.ceil((VOICE_VAD.prerollSec * 1000) / frameDurMs));
+  let ring = [];
+  let started = false;
+  let frames = [];
+  let voicedMs = 0;
+  let quietMs = 0;
+  let noiseFloor = 0.01;
+  let calibrating = 0;
+  let finalized = false;
+
+  processor.onaudioprocess = (ev) => {
+    if (finalized || vc.capture !== cap || !vc.active || vc.muted || vc.turnActive) return;
+    if (vc.status !== 'listening' && vc.status !== 'hearing') return;
+    const input = ev.inputBuffer.getChannelData(0);
+    const frame = new Float32Array(input.length);
+    frame.set(input);
+    let sum = 0;
+    for (let i = 0; i < frame.length; i += 1) sum += frame[i] * frame[i];
+    const rms = Math.sqrt(sum / frame.length);
+    if (calibrating < 8) {
+      noiseFloor = noiseFloor * 0.7 + rms * 0.3;
+      calibrating += 1;
+    }
+    const threshold = Math.min(VOICE_VAD.maxThreshold, Math.max(VOICE_VAD.minThreshold, noiseFloor * 3 + 0.006));
+    const isVoice = rms > threshold;
+    if (!started) {
+      ring.push(frame);
+      if (ring.length > ringMax) ring.shift();
+      if (isVoice) {
+        started = true;
+        quietMs = 0;
+        voicedMs = frameDurMs;
+        frames = ring.slice();
+        ring = [];
+        updateVoiceHeard('🎙️ دارم به حرفت گوش می‌دم…', true);
+        setVoiceStatus('hearing', 'دارم گوش می‌دم…', 'حرفت را که تمام کردی، خودم می‌فهمم.');
+      }
+      return;
+    }
+    frames.push(frame);
+    if (isVoice) {
+      voicedMs += frameDurMs;
+      quietMs = 0;
+    } else {
+      quietMs += frameDurMs;
+    }
+    const totalMs = frames.length * frameDurMs;
+    if ((quietMs >= VOICE_VAD.silenceMs && voicedMs >= VOICE_VAD.minVoiceMs) || totalMs >= VOICE_VAD.maxUtterMs) {
+      finalized = true;
+      finishVoiceUtterance(cap, frames, ctx.sampleRate);
+    }
+  };
+}
+
+async function finishVoiceUtterance(cap, frames, sampleRate) {
+  const vc = ensureVoiceChat();
+  if (vc.capture !== cap) return;
+  stopVoiceCapture();
+  if (!frames || !frames.length) {
+    if (vc.active && !vc.muted && !vc.turnActive) startVoiceListening();
+    return;
+  }
+  let total = 0;
+  frames.forEach((f) => { total += f.length; });
+  const samples = new Float32Array(total);
+  let offset = 0;
+  frames.forEach((f) => { samples.set(f, offset); offset += f.length; });
+  const durationSec = total / sampleRate;
+  if (durationSec < 0.18) {
+    updateVoiceHeard('', false);
+    if (vc.active && !vc.muted && !vc.turnActive) startVoiceListening();
+    return;
+  }
+  const wavBlob = float32ToWavBlob(samples, sampleRate);
+  updateVoiceHeard('🎙️ دارم حرفت را به متن تبدیل می‌کنم…', true);
+  setVoiceStatus('thinking', 'دارم حرفت را می‌فهمم…', 'چند لحظه صبر کن.');
+  try {
+    const b64 = await voiceBlobToBase64(wavBlob);
+    const data = await api('/api/voice/transcribe', {
+      method: 'POST',
+      body: { audio_base64: b64, mime: 'audio/wav', language: 'fa' },
+    });
+    if (!vc.active) return;
+    const text = String(data.text || '').trim();
+    if (!text) {
+      updateVoiceHeard('', false);
+      setVoiceStatus('listening', 'گوش می‌دهم…', 'چیزی نشنیدم؛ دوباره و واضح‌تر بگو.');
+      startVoiceListening();
+      return;
+    }
+    updateVoiceHeard(text, false);
+    await submitVoiceTurn(text);
+  } catch (err) {
+    if (!vc.active) return;
+    updateVoiceHeard('', false);
+    const message = (err && err.message) || 'تشخیص گفتار ناموفق بود.';
+    setVoiceStatus('error', 'متوجه نشدم', message);
+  }
+}
+
+async function submitVoiceTurn(text) {
+  const vc = ensureVoiceChat();
+  if (!vc.active) return;
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  if (state.sending) {
+    vc.pendingTurn = clean;
+    return;
+  }
+  cancelVoiceRestart();
+  stopVoiceCapture();
+  stopVoiceSpeech();
+  const turnSeq = ++vc.turnSeq;
+  vc.turnActive = true;
+  vc.turnDone = false;
+  vc.replyRaw = '';
+  vc.speechCursor = 0;
+  vc.ttsErrorShown = false;
+  vc.interruptedTurn = null;
+  updateVoiceHeard(clean, false);
+  updateVoiceReply('', false);
+  updateVoiceCitations([]);
+  setVoiceStatus('thinking', 'یه لحظه…', 'دارم جواب را از منبعت آماده می‌کنم.');
+  let ok = false;
+  try {
+    ok = await sendMessage(clean, {
+      voice: true,
+      onDelta: (full) => {
+        if (!vc.active || turnSeq !== vc.turnSeq) return;
+        vc.replyRaw = full;
+        updateVoiceReply(markdownToPlainText(full), true);
+        if (vc.interruptedTurn !== turnSeq) feedVoiceSpeech(full);
+      },
+      onDone: (full, citations) => {
+        if (!vc.active || turnSeq !== vc.turnSeq) return;
+        vc.replyRaw = full;
+        updateVoiceReply(markdownToPlainText(full), true);
+        updateVoiceCitations(citations);
+        vc.turnDone = true;
+        if (vc.interruptedTurn === turnSeq) { maybeVoiceTurnComplete(); return; }
+        flushVoiceSpeech(full);
+        maybeVoiceTurnComplete();
+      },
+      onError: (err) => {
+        if (!vc.active || turnSeq !== vc.turnSeq) return;
+        vc.turnDone = true;
+        vc.turnActive = false;
+        stopVoiceSpeech();
+        setVoiceStatus('error', 'مشکلی پیش آمد', (err && err.message) || 'خطا در دریافت پاسخ');
+      },
+    });
+  } catch (err) {
+    if (turnSeq === vc.turnSeq) {
+      vc.turnDone = true;
+      vc.turnActive = false;
+      stopVoiceSpeech();
+      setVoiceStatus('error', 'مشکلی پیش آمد', (err && err.message) || 'خطا در دریافت پاسخ');
+    }
+  }
+  if (!vc.active || turnSeq !== vc.turnSeq) return;
+  if (vc.pendingTurn) {
+    const pending = vc.pendingTurn;
+    vc.pendingTurn = null;
+    submitVoiceTurn(pending);
+    return;
+  }
+  if (ok && vc.turnDone && vc.interruptedTurn !== turnSeq) {
+    maybeVoiceTurnComplete();
+  }
+}
+
+function interruptVoiceSpeech() {
+  const vc = ensureVoiceChat();
+  if (!vc.active) return;
+  if (vc.turnActive || vc.status === 'speaking' || vc.speechPumpGen) {
+    if (vc.turnActive) {
+      vc.interruptedTurn = vc.turnSeq;
+      vc.turnActive = false;
+      vc.turnDone = true;
+    }
+    stopVoiceSpeech();
+    cancelVoiceRestart();
+    setVoiceStatus('listening', 'گوش می‌دهم…', 'بگو، حرف جدیدت را می‌شنوم.');
+    startVoiceListening();
+  }
+}
+
+async function toggleVoiceMute() {
+  const vc = ensureVoiceChat();
+  if (!vc.active) return;
+  if (vc.status === 'error') {
+    vc.muted = false;
+    updateVoiceHeard('', false);
+    startVoiceListening();
+    return;
+  }
+  if (vc.muted) {
+    vc.muted = false;
+    cancelVoiceRestart();
+    setVoiceStatus('listening', 'گوش می‌دهم…', 'هر وقت حرفت تمام شد، خودم جواب می‌دم.');
+    startVoiceListening();
+    return;
+  }
+  vc.muted = true;
+  cancelVoiceRestart();
+  stopVoiceCapture();
+  setVoiceStatus('muted', 'میکروفون قطع است', 'برای ادامه دکمه «روشن‌کردن میکروفون» را بزن.');
+}
+
+function closeVoiceChat() {
+  const vc = ensureVoiceChat();
+  vc.active = false;
+  vc.muted = false;
+  vc.turnActive = false;
+  vc.turnDone = true;
+  vc.turnSeq += 1;
+  vc.interruptedTurn = null;
+  vc.pendingTurn = null;
+  vc.replyRaw = '';
+  vc.speechCursor = 0;
+  cancelVoiceRestart();
+  stopVoiceCapture();
+  stopVoiceSpeech();
+  updateVoiceHeard('', false);
+  updateVoiceReply('', false);
+  updateVoiceCitations([]);
+  stopVoiceMascotPulse();
+  if (vc.mascot) {
+    try { vc.mascot.destroy(); } catch (e) { /* ignore */ }
+    vc.mascot = null;
+  }
+  // Free the local Vosk model from RAM when leaving voice chat.
+  try {
+    api('/api/voice/stt/release', { method: 'POST', body: {} }).catch(() => {});
+  } catch (e) { /* ignore */ }
+  const stage = $('#voice-stage');
+  if (stage) {
+    stage.hidden = true;
+    stage.classList.remove('has-live');
+    stage.dataset.state = 'idle';
+    stage.style.setProperty('--v-level', '0');
+  }
+  const chatView = $('#view-chat');
+  if (chatView) chatView.classList.remove('voice-chat-active');
+  const input = $('#chat-input');
+  if (input) input.focus();
+}
+
+async function openVoiceChat() {
+  const vc = ensureVoiceChat();
+  if (vc.active) return;
+  const needsKey = state.settings
+    ? (state.settings.needs_key !== undefined ? state.settings.needs_key : state.settings.provider !== 'ollama')
+    : true;
+  if (!state.settings || (needsKey && !state.settings.has_key)) {
+    toast('برای ویس چت ابتدا کلید API را در تنظیمات وارد کن.', 'err');
+    openProviderSettings();
+    return;
+  }
+  // Stop any normal chat/TTS reading when entering voice chat.
+  resetSpeakButtons();
+  vc.active = true;
+  const chatView = $('#view-chat');
+  if (chatView) chatView.classList.add('voice-chat-active');
+  vc.muted = false;
+  vc.turnActive = false;
+  vc.turnDone = true;
+  vc.turnSeq += 1;
+  vc.interruptedTurn = null;
+  vc.pendingTurn = null;
+  vc.replyRaw = '';
+  vc.speechCursor = 0;
+  vc.speechQueue = [];
+  vc.ttsErrorShown = false;
+  vc.showText = false;
+  const textToggle = $('#voice-text-toggle');
+  if (textToggle) textToggle.setAttribute('aria-pressed', 'false');
+  cancelVoiceRestart();
+  stopVoiceCapture();
+  stopVoiceSpeech();
+  updateVoiceHeard('', false);
+  updateVoiceReply('', false);
+  updateVoiceCitations([]);
+  const stage = $('#voice-stage');
+  if (stage) stage.hidden = false;
+  const chatArea = $('.chat-area');
+  if (chatArea) {
+    if (document.activeElement && chatArea.contains(document.activeElement)) {
+      try { document.activeElement.blur(); } catch (e) { /* ignore */ }
+    }
+    chatArea.scrollTop = 0;
+  }
+  const typeInput = $('#voice-type-input');
+  if (typeInput) typeInput.value = '';
+  ensureVoiceMascot();
+  cancelVoiceRestart();
+  setVoiceStatus('idle', 'آماده…', 'یک لحظه…');
+  vc.restartTimer = setTimeout(() => {
+    vc.restartTimer = null;
+    if (!vc.active || vc.muted || vc.turnActive) return;
+    setVoiceStatus('listening', 'گوش می‌دهم…', 'هر وقت حرفت تمام شد، خودم جواب می‌دم.');
+    startVoiceListening();
+  }, 300);
 }
 
 function toggleInteractiveMode() {
@@ -6984,6 +8068,14 @@ async function deleteExamPlan(id) {
 
 /* ===================== Welcome, name & daily greeting ===================== */
 const WHATS_NEW_NOTES = {
+  '1.2.0': [
+    'ویس چت آزمایشی با تشخیص گفتار آفلاین فارسی (Vosk) و پاسخ صوتی طبیعی',
+    'نشانگرهای موس اختصاصی Kitty و KleinCat با پشتیبانی در منوهای کشویی',
+    'تم زمستانی تعاملی با بارش برف، گلوله برفی و ساخت آدم‌برفی',
+    'بهینه‌سازی مصرف رم و بارگذاری تنبل مدل تشخیص گفتار',
+    'امنیت بیشتر سرور محلی و بررسی سلامت آپدیت با SHA-256',
+    'بهبود رابط کاربری ویس چت، تنظیمات و کادر پیام',
+  ],
   '1.1.1': [
     'نصب آپدیت از داخل برنامه با دکمه «نصب آپدیت»',
     'پاک شدن خودکار فایل دانلودی آپدیت بعد از نصب',
@@ -7131,7 +8223,7 @@ function stopUpdatePolling() {
 }
 
 function updateCurrentVersion() {
-  return (state.settings && state.settings.version) || '1.1.1';
+  return (state.settings && state.settings.version) || '1.2.0';
 }
 
 function renderUpdateAll() {
@@ -7250,15 +8342,7 @@ function startUpdatePolling() {
 async function startUpdateDownload(asset) {
   if (!asset || !asset.download_url) return;
   try {
-    const data = await api('/api/update/download', {
-      method: 'POST',
-      body: {
-        url: asset.download_url,
-        filename: asset.name || 'LeCat-Update.zip',
-        size: asset.size || 0,
-        digest: asset.digest || '',
-      },
-    });
+    const data = await api('/api/update/download', { method: 'POST', body: {} });
     state.updateStatus = data.status || {};
     renderUpdateAll();
     startUpdatePolling();
@@ -7465,7 +8549,28 @@ function bindEvents() {
   $('#tinyava-download-btn').addEventListener('click', startTinyAvaDownload);
   $('#tinyava-cancel-btn').addEventListener('click', cancelTinyAvaDownload);
   $('#tinyava-delete-btn').addEventListener('click', deleteTinyAvaModel);
+  const voiceSttDownloadBtn = $('#voice-stt-download-btn');
+  if (voiceSttDownloadBtn) voiceSttDownloadBtn.addEventListener('click', startVoiceSttDownload);
+  const voiceSttCancelBtn = $('#voice-stt-cancel-btn');
+  if (voiceSttCancelBtn) voiceSttCancelBtn.addEventListener('click', cancelVoiceSttDownload);
+  const voiceSttDeleteBtn = $('#voice-stt-delete-btn');
+  if (voiceSttDeleteBtn) voiceSttDeleteBtn.addEventListener('click', deleteVoiceSttModel);
   $('#sound-effects-enabled').addEventListener('change', changeSoundEffects);
+  const cursorPackSelect = $('#cursor-pack-select');
+  if (cursorPackSelect) {
+    cursorPackSelect.addEventListener('change', async () => {
+      const pack = cursorPackSelect.value;
+      if (window.LeCatCursor) window.LeCatCursor.setPack(pack);
+      try {
+        const data = await api('/api/settings', { method: 'POST', body: { cursor_pack: pack } });
+        if (data && data.settings) state.settings = data.settings;
+      } catch (err) {
+        toast(err.message || 'ذخیره نشانگر موس ناموفق بود.', 'err');
+        return;
+      }
+      toast(pack === 'off' ? 'نشانگر پیش‌فرض سیستم فعال شد.' : 'نشانگر موس تغییر کرد.', 'ok');
+    });
+  }
   $$('.provider-tab').forEach((btn) => btn.addEventListener('click', () => switchProviderTab(btn.dataset.providerTab)));
   $('#fetch-models-btn').addEventListener('click', () => fetchAvailableModels(false).catch(() => {}));
   $('#fetch-ollama-models-btn').addEventListener('click', () => fetchOllamaModels(false).catch(() => {}));
@@ -7658,6 +8763,65 @@ function bindEvents() {
   });
   $('#send-btn').addEventListener('click', () => sendMessage());
   $('#new-chat-btn').addEventListener('click', resetChat);
+  const voiceChatBtn = $('#voice-chat-btn');
+  if (voiceChatBtn) voiceChatBtn.addEventListener('click', openVoiceChat);
+  const voiceCloseBtn = $('#voice-close-btn');
+  if (voiceCloseBtn) voiceCloseBtn.addEventListener('click', closeVoiceChat);
+  const voiceTextToggle = $('#voice-text-toggle');
+  if (voiceTextToggle) voiceTextToggle.addEventListener('click', toggleVoiceText);
+  const voiceStageEl = $('#voice-stage');
+  if (voiceStageEl) {
+    voiceStageEl.addEventListener('pointermove', (ev) => {
+      const mascot = ensureVoiceMascot();
+      if (!mascot) return;
+      const rect = voiceStageEl.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      try {
+        mascot.lookAt(((ev.clientX - rect.left) / rect.width) * 2 - 1, ((ev.clientY - rect.top) / rect.height) * 2 - 1);
+      } catch (e) { /* ignore */ }
+    });
+    voiceStageEl.addEventListener('pointerleave', () => {
+      const mascot = ensureVoiceMascot();
+      if (mascot) { try { mascot.lookAt(null); } catch (e) { /* ignore */ } }
+    });
+  }
+  const voiceMainBtn = $('#voice-main-btn');
+  if (voiceMainBtn) voiceMainBtn.addEventListener('click', closeVoiceChat);
+  const voiceMuteBtn = $('#voice-mute-btn');
+  if (voiceMuteBtn) voiceMuteBtn.addEventListener('click', toggleVoiceMute);
+  const voiceSttSettingsBtn = $('#voice-stt-settings-btn');
+  if (voiceSttSettingsBtn) {
+    voiceSttSettingsBtn.addEventListener('click', () => {
+      closeVoiceChat();
+      switchView('settings');
+      setTimeout(() => {
+        const box = $('#voice-stt-box');
+        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 250);
+    });
+  }
+  const voiceInterruptBtn = $('#voice-interrupt-btn');
+  if (voiceInterruptBtn) voiceInterruptBtn.addEventListener('click', interruptVoiceSpeech);
+  const voiceTypeForm = $('#voice-type-form');
+  if (voiceTypeForm) {
+    voiceTypeForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const vc = ensureVoiceChat();
+      if (!vc.active) return;
+      const typeInput = $('#voice-type-input');
+      const value = String((typeInput && typeInput.value) || '').trim();
+      if (!value) return;
+      if (typeInput) typeInput.value = '';
+      if (state.sending) {
+        vc.pendingTurn = value;
+        return;
+      }
+      cancelVoiceRestart();
+      stopVoiceCapture();
+      updateVoiceHeard(value, false);
+      submitVoiceTurn(value);
+    });
+  }
   $('#attach-source-btn').addEventListener('click', openAttachModal);
   $('#session-select').addEventListener('change', (ev) => openSession(ev.target.value));
   $('#rename-chat-btn').addEventListener('click', renameCurrentChat);
@@ -8019,6 +9183,8 @@ function bindEvents() {
     }
   });
   $('#theme-toggle-btn').addEventListener('click', toggleTheme);
+  const snowToggleBtn = $('#snow-toggle-btn');
+  if (snowToggleBtn) snowToggleBtn.addEventListener('click', toggleSnowTheme);
   const outputFilesRefresh = $('#output-files-refresh-btn');
   if (outputFilesRefresh) outputFilesRefresh.addEventListener('click', () => loadOutputFiles());
   const outputFilesList = $('#output-files-list');
@@ -8090,7 +9256,35 @@ function bindEvents() {
 }
 
 /* ===================== Init ===================== */
+let emptyChatMascot = null;
+
+function initEmptyChatMascot() {
+  const el = $('#empty-chat-mascot');
+  if (!el || !window.LeCatVoice || typeof window.LeCatVoice.create !== 'function') return;
+  if (emptyChatMascot) return;
+  try {
+    emptyChatMascot = window.LeCatVoice.create(el);
+    emptyChatMascot.setState('idle');
+  } catch (err) { /* ignore */ }
+}
+
 async function init() {
+  initEmptyChatMascot();
+  document.addEventListener('pointermove', (ev) => {
+    if (!emptyChatMascot) return;
+    const empty = $('#empty-chat');
+    if (!empty || empty.hidden) return;
+    const el = $('#empty-chat-mascot');
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = Math.max(-1, Math.min(1, (ev.clientX - (rect.left + rect.width / 2)) / 110));
+    const ny = Math.max(-1, Math.min(1, (ev.clientY - (rect.top + rect.height / 2)) / 110));
+    try { emptyChatMascot.lookAt(nx, ny); } catch (err) { /* ignore */ }
+  });
+  document.documentElement.addEventListener('pointerleave', () => {
+    if (emptyChatMascot) { try { emptyChatMascot.lookAt(null); } catch (err) { /* ignore */ } }
+  });
   bindEvents();
   bindGlobalUiSounds();
   initExamDateInputs();
@@ -8098,6 +9292,7 @@ async function init() {
   updateQuizHistoryCollapse();
   updateWrongBankCollapse();
   updateThemeButton();
+  updateSnowButton();
   try {
     state.reminderShownFor = '';
     state.setupBannerNever = localStorage.getItem('lecat_setup_banner_never') === '1';
@@ -8111,6 +9306,7 @@ async function init() {
   await loadPlan();
   switchView('chat');
   loadTtsStatus();
+  loadVoiceSttStatus();
   maybeShowStartupModals();
   startUpdateAutoCheck();
   setInterval(() => { loadPlan(); }, 30000);

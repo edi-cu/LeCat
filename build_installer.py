@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from backend.config import APP_VERSION
+
 ROOT = Path(__file__).resolve().parent
 CANDIDATES = [
     Path(r"C:\Program Files\Inno Setup 7\ISCC.exe"),
@@ -36,7 +38,7 @@ def main() -> int:
         return 1
     result = subprocess.run([iscc, str(ROOT / "installer.iss")], cwd=str(ROOT))
     if result.returncode == 0:
-        out = ROOT / "dist" / "LeCat-Setup-1.1.1.exe"
+        out = ROOT / "dist" / f"LeCat-Setup-{APP_VERSION}.exe"
         print(f"ساخته شد: {out}")
     return result.returncode
 

@@ -33,6 +33,7 @@ from .config import (
     IS_TEST_BUILD,
     DEFAULT_MODEL,
     DEFAULT_TTS_ENGINE,
+    DEFAULT_VOICE_STT_ENGINE,
     OUTPUT_CATEGORIES,
     PROVIDER_DEFAULT_MODELS,
     PROVIDER_LABELS,
@@ -46,6 +47,7 @@ from .config import (
     normalize_provider,
     normalize_tts_engine,
     normalize_tts_voices,
+    normalize_voice_stt_engine,
     output_dir,
     provider_default_base_url,
     provider_default_model,
@@ -59,6 +61,16 @@ from .gemini import GeminiClient, GeminiError, history_to_contents
 from .providers import AnthropicClient, OpenAICompatClient
 from .retrieval import build_chat_context
 from .srs import review_card
+from .stt import (
+    cancel_local_model_download,
+    delete_local_model,
+    local_model_status,
+    release_local_model,
+    start_local_model_download,
+    transcribe_audio,
+    transcribe_local_audio,
+    warmup_local_model,
+)
 from .timeutil import IRAN_TZ, iran_day_iso, now_iran, today_iran, to_iran
 from .tts import (
     EDGE_DEFAULT_VOICE,
@@ -276,6 +288,7 @@ def _public_settings() -> dict:
         "plan_daily_minutes": cfg.get("plan_daily_minutes", 30),
         "tts_engine": cfg.get("tts_engine", DEFAULT_TTS_ENGINE),
         "tts_voices": cfg.get("tts_voices") or normalize_tts_voices({}),
+        "voice_stt_engine": "local",
         "auto_read_enabled": bool(cfg.get("auto_read_enabled")),
         "auto_read_results": bool(cfg.get("auto_read_results", True)),
         "auto_read_quiz_qa": bool(cfg.get("auto_read_quiz_qa")),
@@ -286,6 +299,8 @@ def _public_settings() -> dict:
         "last_seen_version": str(cfg.get("last_seen_version") or "").strip(),
         "has_gamma_key": bool(cfg.get("gamma_api_key")),
         "gamma_key_masked": mask_key(cfg.get("gamma_api_key", "")),
+        "snow_theme_enabled": bool(cfg.get("snow_theme_enabled", True)),
+        "cursor_pack": cfg.get("cursor_pack", "kitty"),
         "version": APP_VERSION,
         "app_name": APP_NAME,
         "app_display_name": APP_DISPLAY_NAME,
@@ -1080,8 +1095,54 @@ class LeCatHandler(BaseHTTPRequestHandler):
             raise ValueError("بدنه درخواست باید یک آبجکت JSON باشد.")
         return data
 
+    # ---------------- request origin / host guard ----------------
+    def _allowed_host_headers(self) -> set[str]:
+        port = self.server.server_address[1]
+        names = {"127.0.0.1", "localhost"}
+        bind_host = str(getattr(self.server, "bind_host", "") or "").strip().lower().strip("[]")
+        if bind_host:
+            names.add(bind_host)
+        allowed = set()
+        for name in names:
+            if not name:
+                continue
+            host_part = f"[{name}]" if ":" in name else name
+            allowed.add(f"{host_part}:{port}")
+        return allowed
+
+    def _check_request_security(self) -> bool:
+        allowed_hosts = self._allowed_host_headers()
+        host = str(self.headers.get("Host") or "").strip().lower()
+        if host not in allowed_hosts:
+            self._error(403, "درخواست از میزبان غیرمجاز رد شد.")
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None:
+            allowed_origins = {f"http://{h}" for h in allowed_hosts}
+            if str(origin).strip().lower() not in allowed_origins:
+                self._error(403, "درخواست از مبدأ غیرمجاز رد شد.")
+                return False
+        if self.command == "POST":
+            length_raw = str(self.headers.get("Content-Length") or "").strip()
+            has_body = False
+            if length_raw:
+                try:
+                    has_body = int(length_raw) > 0
+                except ValueError:
+                    has_body = True
+            elif self.headers.get("Transfer-Encoding"):
+                has_body = True
+            if has_body:
+                ctype = str(self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                if ctype != "application/json":
+                    self._error(403, "درخواست‌های دارای بدنه باید از نوع application/json باشند.")
+                    return False
+        return True
+
     # ---------------- HTTP verbs ----------------
     def do_GET(self) -> None:
+        if not self._check_request_security():
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(parsed.path)
         try:
@@ -1099,9 +1160,13 @@ class LeCatHandler(BaseHTTPRequestHandler):
             self._error(500, f"خطای داخلی سرور: {exc}")
 
     def do_HEAD(self) -> None:
+        if not self._check_request_security():
+            return
         self.do_GET()
 
     def do_POST(self) -> None:
+        if not self._check_request_security():
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(parsed.path)
         try:
@@ -1120,6 +1185,8 @@ class LeCatHandler(BaseHTTPRequestHandler):
             self._error(500, f"خطای داخلی سرور: {exc}")
 
     def do_DELETE(self) -> None:
+        if not self._check_request_security():
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(parsed.path)
         try:
@@ -1192,6 +1259,14 @@ class LeCatHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/tts/tinyava/status":
             self._json(200, {"ok": True, "tinyava": tinyava.status()})
+            return
+        if path == "/api/voice/stt/status":
+            cfg = load_config()
+            self._json(200, {
+                "ok": True,
+                "engine": normalize_voice_stt_engine(cfg.get("voice_stt_engine")),
+                "local": local_model_status(),
+            })
             return
         if path == "/api/search":
             query = (query.get("q") or [""])[0]
@@ -1350,6 +1425,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 "plan_daily_minutes": 30,
                 "tts_engine": DEFAULT_TTS_ENGINE,
                 "tts_voices": {},
+                "voice_stt_engine": DEFAULT_VOICE_STT_ENGINE,
                 "auto_read_enabled": False,
                 "auto_read_results": True,
                 "auto_read_quiz_qa": False,
@@ -1359,6 +1435,8 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 "user_name": "",
                 "last_seen_version": "",
                 "gamma_api_key": "",
+                "snow_theme_enabled": True,
+                "cursor_pack": "kitty",
             }
             save_config(defaults)
             self._json(200, {"ok": True, "settings": _public_settings()})
@@ -1418,7 +1496,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
                         cur = load_config()
                         for key in ("model", "output_dir", "proxy", "base_url", "available_models", "font_size",
                                     "reminder_enabled", "reminder_time", "reminder_shown_date", "plan_daily_cards", "plan_daily_minutes",
-                                    "tts_engine", "tts_voices", "auto_read_enabled", "auto_read_results", "auto_read_quiz_qa",
+                                    "tts_engine", "tts_voices", "voice_stt_engine", "auto_read_enabled", "auto_read_results", "auto_read_quiz_qa",
                                     "daily_greeting_enabled", "daily_greeting_date", "welcome_ack",
                                     "user_name", "last_seen_version", "provider", "provider_models"):
                             if key in backup_cfg and backup_cfg[key] is not None:
@@ -1646,14 +1724,27 @@ class LeCatHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/update/download":
-            body = self._read_json()
+            # Ignore url/filename/size/digest sent by the browser; always use
+            # the release metadata fetched by the server itself.
+            self._read_json()
             cfg = load_config()
+            info = updater.check_updates(proxy=cfg.get("proxy", ""), force=True)
+            if not isinstance(info, dict):
+                raise ValueError("اطلاعات آپدیت از سرور دریافت نشد.")
+            asset = info.get("recommended_asset")
+            if not asset:
+                raise ValueError(str(info.get("error") or "فایل آپدیت در نسخه جدید پیدا نشد؛ لطفاً آن را دستی دانلود کن."))
+            if not isinstance(asset, dict):
+                raise ValueError("اطلاعات فایل آپدیت معتبر نیست؛ لطفاً فایل را دستی دانلود کن.")
+            digest = str(asset.get("digest") or "").strip()
+            if not digest:
+                raise ValueError("کد بررسی سلامت (sha256) برای این آپدیت در دسترس نیست؛ لطفاً فایل نصبی را دستی دانلود کن.")
             try:
                 status = updater.start_download(
-                    str(body.get("url") or ""),
-                    str(body.get("filename") or "LeCat-Update.zip"),
-                    expected_size=_clamp_int(body.get("size"), 0, 2_000_000_000, 0),
-                    digest=str(body.get("digest") or ""),
+                    str(asset.get("download_url") or ""),
+                    str(asset.get("name") or "LeCat-Update.zip"),
+                    expected_size=_clamp_int(asset.get("size"), 0, 2_000_000_000, 0),
+                    digest=digest,
                     proxy=cfg.get("proxy", ""),
                 )
             except ValueError as exc:
@@ -1750,6 +1841,8 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 if engine == "tinyava" and not tinyava.verify_installed():
                     raise ValueError("مدل آفلاین tiny-ava هنوز دانلود نشده است؛ اول آن را از تنظیمات دانلود کن.")
                 cfg["tts_engine"] = engine
+            if "voice_stt_engine" in body:
+                cfg["voice_stt_engine"] = normalize_voice_stt_engine(body.get("voice_stt_engine"))
             if isinstance(body.get("tts_voices"), dict):
                 current_voices = normalize_tts_voices(cfg.get("tts_voices"))
                 for engine_name in TTS_ENGINES:
@@ -1757,9 +1850,12 @@ class LeCatHandler(BaseHTTPRequestHandler):
                     if isinstance(value, str) and value.strip():
                         current_voices[engine_name] = value.strip()
                 cfg["tts_voices"] = current_voices
-            for flag in ("auto_read_enabled", "auto_read_results", "auto_read_quiz_qa", "daily_greeting_enabled", "welcome_ack"):
+            for flag in ("auto_read_enabled", "auto_read_results", "auto_read_quiz_qa", "daily_greeting_enabled", "welcome_ack", "snow_theme_enabled"):
                 if flag in body:
                     cfg[flag] = bool(body.get(flag))
+            if "cursor_pack" in body:
+                pack = str(body.get("cursor_pack") or "").strip().lower()
+                cfg["cursor_pack"] = pack if pack in ("kitty", "klein", "off") else "kitty"
             if "daily_greeting_date" in body:
                 gdate = str(body.get("daily_greeting_date") or "").strip()
                 if gdate and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", gdate):
@@ -2049,6 +2145,36 @@ class LeCatHandler(BaseHTTPRequestHandler):
 
         if path == "/api/chat":
             self._handle_chat()
+            return
+
+        if path == "/api/voice/transcribe":
+            self._handle_voice_transcribe()
+            return
+
+        if path == "/api/voice/stt/download":
+            cfg = load_config()
+            status = start_local_model_download(proxy=str(cfg.get("proxy") or ""))
+            self._json(200, {"ok": True, "local": status})
+            return
+
+        if path == "/api/voice/stt/cancel":
+            self._json(200, {"ok": True, "local": cancel_local_model_download()})
+            return
+
+        if path == "/api/voice/stt/delete":
+            status = delete_local_model()
+            try:
+                cfg = load_config()
+                cfg["voice_stt_engine"] = "local"
+                save_config(cfg)
+            except Exception:
+                pass
+            self._json(200, {"ok": True, "local": status})
+            return
+
+        if path == "/api/voice/stt/release":
+            release_local_model()
+            self._json(200, {"ok": True})
             return
 
         m_ocr = re.fullmatch(r"/api/sources/(\d+)/ocr", path)
@@ -2368,6 +2494,8 @@ class LeCatHandler(BaseHTTPRequestHandler):
             contents = [{"role": "user", "parts": [{"text": message}]}]
 
         system_prompt = prompts.INTERACTIVE_TEACHER_SYSTEM if bool(body.get("interactive")) else prompts.TUTOR_SYSTEM
+        if bool(body.get("voice")):
+            system_prompt += "\n\n" + prompts.VOICE_CHAT_NOTE
         user_name = str(cfg.get("user_name") or "").strip()
         if user_name:
             system_prompt += f"\n\nنام کاربر «{user_name}» است؛ در صورت مناسب او را با نامش صدا بزن."
@@ -2421,6 +2549,32 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 send_event({"type": "error", "error": f"خطای غیرمنتظره: {exc}"})
             except Exception:
                 pass
+
+    # ---------------- Voice chat speech-to-text ----------------
+    def _handle_voice_transcribe(self) -> None:
+        body = self._read_json()
+        audio_b64 = str(body.get("audio_base64") or "").strip()
+        if not audio_b64:
+            raise ValueError("صدایی دریافت نشد؛ دوباره صحبت کن.")
+        if audio_b64.startswith("data:") and "," in audio_b64:
+            audio_b64 = audio_b64.split(",", 1)[1]
+        try:
+            raw = base64.b64decode(audio_b64, validate=False)
+        except Exception as exc:
+            raise ValueError("فایل صوتی ارسالی نامعتبر است.") from exc
+        if len(raw) < 300:
+            raise ValueError("صدای ضبط‌شده خیلی کوتاه است؛ کمی واضح‌تر صحبت کن.")
+        if len(raw) > 25 * 1024 * 1024:
+            raise ValueError("حجم صدای ارسالی بیش از حد مجاز است.")
+        mime = str(body.get("mime") or "audio/wav").split(";")[0].strip().lower() or "audio/wav"
+        if mime not in ("audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp3",
+                        "audio/webm", "audio/ogg", "audio/flac"):
+            mime = "audio/wav"
+        language = str(body.get("language") or "fa").strip() or "fa"
+        text = transcribe_local_audio(raw)
+        if not text:
+            raise ValueError("چیزی شنیده نشد؛ لطفاً واضح‌تر و نزدیک‌تر به میکروفون صحبت کن.")
+        self._json(200, {"ok": True, "text": text})
 
     # ---------------- OCR for scanned PDF pages ----------------
     def _handle_ocr(self, source_id: int) -> None:
@@ -2865,6 +3019,7 @@ def make_server(host: str = "127.0.0.1", port: int = 0, web_dir: Path | None = N
     web_dir = Path(web_dir) if web_dir else app_root() / "web"
     server = ThreadingHTTPServer((host, port), LeCatHandler)
     server.daemon_threads = True
+    server.bind_host = str(host or "127.0.0.1")  # type: ignore[attr-defined]
     server.db = Database(db_path)  # type: ignore[attr-defined]
     server.web_dir = web_dir  # type: ignore[attr-defined]
     server.debug = debug  # type: ignore[attr-defined]
@@ -2880,4 +3035,6 @@ def make_server(host: str = "127.0.0.1", port: int = 0, web_dir: Path | None = N
         updater.cleanup_installed_update(retry_seconds=2.0)
     except Exception:
         pass
+    # The local Vosk model is loaded lazily on first voice transcription and
+    # released when voice chat closes, so idle RAM stays low.
     return server

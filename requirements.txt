@@ -14,5 +14,8 @@ Pillow>=10.0
 # Text-to-speech (online Edge voices; also bundled into the desktop build)
 edge-tts>=7.0
 
+# Offline Persian speech-to-text (the Persian model is downloaded on demand)
+vosk>=0.3.45
+
 # Packaging into a standalone executable (optional)
 # pyinstaller>=6.0

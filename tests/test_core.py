@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -239,6 +240,101 @@ class ServerTests(TempDataMixin, unittest.TestCase):
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             return exc.code, json.loads(exc.read().decode("utf-8"))
+
+    def raw_request(self, method, path, headers=None, body=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        try:
+            conn.request(method, path, body=body, headers=headers or {})
+            resp = conn.getresponse()
+            raw = resp.read()
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except Exception:
+                data = raw
+            return resp.status, data
+        finally:
+            conn.close()
+
+    def test_request_origin_and_content_type_guard(self):
+        port = self.server.server_address[1]
+        local_host = f"127.0.0.1:{port}"
+        # Foreign Host is rejected, including static files.
+        status, _ = self.raw_request("GET", "/api/health", {"Host": "evil.example"})
+        self.assertEqual(status, 403)
+        status, _ = self.raw_request("GET", "/", {"Host": "evil.example"})
+        self.assertEqual(status, 403)
+        # Foreign Origin is rejected.
+        status, _ = self.raw_request("GET", "/api/health", {"Host": local_host, "Origin": "http://evil.example"})
+        self.assertEqual(status, 403)
+        # Local Host/Origin are accepted (127.0.0.1 and localhost).
+        status, data = self.raw_request("GET", "/api/health", {
+            "Host": local_host, "Origin": f"http://{local_host}",
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(data.get("ok"))
+        status, _ = self.raw_request("GET", "/api/health", {"Host": f"localhost:{port}"})
+        self.assertEqual(status, 200)
+        # POST with a body requires application/json.
+        status, _ = self.raw_request("POST", "/api/settings", {
+            "Host": local_host, "Origin": f"http://{local_host}", "Content-Type": "text/plain",
+        }, body=b"{}")
+        self.assertEqual(status, 403)
+        status, data = self.raw_request("POST", "/api/settings", {
+            "Host": local_host, "Origin": f"http://{local_host}", "Content-Type": "application/json",
+        }, body=b"{}")
+        self.assertEqual(status, 200)
+        self.assertTrue(data.get("ok"))
+
+    def test_update_download_ignores_client_fields_and_requires_digest(self):
+        import backend.updater as updater
+        calls = []
+        asset = {
+            "name": "LeCat-Setup-9.9.9.exe",
+            "size": 222,
+            "download_url": "https://github.com/edi-cu/LeCat/releases/download/v9.9.9/LeCat-Setup-9.9.9.exe",
+            "digest": "sha256:" + "a" * 64,
+        }
+        old_check = updater.check_updates
+        old_start = updater.start_download
+        try:
+            updater.check_updates = lambda proxy="", force=False: {  # type: ignore[assignment]
+                "update_available": True, "recommended_asset": asset, "error": "",
+            }
+
+            def fake_start(url, filename="LeCat-Update.zip", expected_size=0, digest="", proxy=""):
+                calls.append((url, filename, expected_size, digest, proxy))
+                return {"state": "downloading"}
+
+            updater.start_download = fake_start  # type: ignore[assignment]
+            status, data = self.request("/api/update/download", "POST", {
+                "url": "https://evil.example/payload.exe",
+                "filename": "evil.exe",
+                "size": 1,
+                "digest": "sha256:" + "b" * 64,
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], asset["download_url"])
+            self.assertEqual(calls[0][1], asset["name"])
+            self.assertEqual(calls[0][2], asset["size"])
+            self.assertEqual(calls[0][3], asset["digest"])
+
+            # Missing digest on the server-side release is rejected.
+            calls.clear()
+            asset_no_digest = dict(asset, digest="")
+            updater.check_updates = lambda proxy="", force=False: {  # type: ignore[assignment]
+                "update_available": True, "recommended_asset": asset_no_digest, "error": "",
+            }
+            status, data = self.request("/api/update/download", "POST", {
+                "url": asset["download_url"], "filename": asset["name"],
+                "size": asset["size"], "digest": asset["digest"],
+            })
+            self.assertEqual(status, 400)
+            self.assertIn("دستی", data.get("error", ""))
+            self.assertEqual(calls, [])
+        finally:
+            updater.check_updates = old_check
+            updater.start_download = old_start
 
     def test_static_and_health(self):
         status, _ = self.request("/api/health")
@@ -2965,23 +3061,23 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
             self.assertEqual(res["latest_version"], "1.0.0")
 
             updater._github_get = lambda url, proxy="", timeout=12: {  # type: ignore[assignment]
-                "tag_name": "v1.2.0", "name": "LeCat 1.2.0", "body": "تغییرات جدید",
-                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.2.0",
+                "tag_name": "v1.3.0", "name": "LeCat 1.3.0", "body": "تغییرات جدید",
+                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.3.0",
                 "published_at": "2026-12-25T00:00:00Z",
                 "assets": [
                     {"id": 1, "name": "notes.txt", "size": 10, "browser_download_url": "https://github.com/x/notes.txt"},
-                    {"id": 2, "name": "LeCat-1.2.0-win64.zip", "size": 123456,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.2.0/LeCat-1.2.0-win64.zip",
+                    {"id": 2, "name": "LeCat-1.3.0-win64.zip", "size": 123456,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.0/LeCat-1.3.0-win64.zip",
                      "digest": "sha256:abc"},
-                    {"id": 3, "name": "LeCat-Setup-1.2.0.exe", "size": 654321,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.2.0/LeCat-Setup-1.2.0.exe",
+                    {"id": 3, "name": "LeCat-Setup-1.3.0.exe", "size": 654321,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.0/LeCat-Setup-1.3.0.exe",
                      "digest": "sha256:def"},
                 ],
             }
             res = updater.check_updates(force=True)
             self.assertTrue(res["update_available"])
-            self.assertEqual(res["latest_version"], "1.2.0")
-            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.2.0.exe")
+            self.assertEqual(res["latest_version"], "1.3.0")
+            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.3.0.exe")
             self.assertTrue(updater.is_newer("v1.2.0", "1.0.0"))
             self.assertFalse(updater.is_newer("v1.0.0", "1.0.0"))
 
@@ -3020,7 +3116,8 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
             setup_src = Path(self._tmp.name) / "LeCat-Setup-1.2.0.exe"
             setup_payload = b"MZ-fake-installer-" * 500
             setup_src.write_bytes(setup_payload)
-            updater.start_download(setup_src.as_uri(), "LeCat-Setup-1.2.0.exe", expected_size=len(setup_payload))
+            updater.start_download(setup_src.as_uri(), "LeCat-Setup-1.2.0.exe", expected_size=len(setup_payload),
+                                   digest="sha256:" + hashlib.sha256(setup_payload).hexdigest())
             final2 = None
             for _ in range(150):
                 final2 = updater.download_status()
@@ -3067,6 +3164,273 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
                 updater.reset_download()
             except Exception:
                 pass
+
+
+    def test_update_url_redirect_and_install_digest_checks(self):
+        import backend.updater as updater
+        good = "https://github.com/edi-cu/LeCat/releases/download/v1.3.0/LeCat-Setup-1.3.0.exe"
+        self.assertEqual(updater._safe_download_url(good), good)
+        for bad in (
+            "http://github.com/edi-cu/LeCat/releases/download/v1.3.0/x.exe",
+            "https://evil.example/edi-cu/LeCat/releases/download/v1.3.0/x.exe",
+            "https://github.com/other/repo/releases/download/v1.3.0/x.exe",
+            "https://github.com/edi-cu/LeCat/releases/download/../x.exe",
+        ):
+            with self.assertRaises(ValueError):
+                updater._safe_download_url(bad)
+        self.assertEqual(updater._safe_redirect_url("https://objects.githubusercontent.com/asset"),
+                         "https://objects.githubusercontent.com/asset")
+        for bad in (
+            "http://objects.githubusercontent.com/asset",
+            "https://evil.example/asset",
+            "https://evilgithubusercontent.com/asset",
+            "https://github.com.evil.example/asset",
+        ):
+            with self.assertRaises(ValueError):
+                updater._safe_redirect_url(bad)
+        with self.assertRaises(ValueError):
+            updater.start_download(good, "LeCat-Setup-1.3.0.exe", digest="")
+
+        src = Path(self._tmp.name) / "LeCat-Setup-9.9.9.exe"
+        payload = b"MZ-tamper-check-" * 200
+        src.write_bytes(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+        old_safe = updater._safe_download_url
+        orig_popen = updater.subprocess.Popen
+        launched = []
+
+        class FakeProc:
+            pid = 1
+
+        def fake_popen(cmd, **kwargs):
+            launched.append(cmd)
+            return FakeProc()
+
+        updater._safe_download_url = lambda u: u  # type: ignore[assignment]
+        updater.subprocess.Popen = fake_popen  # type: ignore[assignment]
+        try:
+            updater.reset_download()
+            updater.start_download(src.as_uri(), "LeCat-Setup-9.9.9.exe", expected_size=len(payload),
+                                   digest="sha256:" + digest)
+            final = None
+            for _ in range(150):
+                final = updater.download_status()
+                if final["state"] in ("done", "error"):
+                    break
+                time.sleep(0.03)
+            self.assertEqual(final["state"], "done", final)
+            saved = Path(final["path"])
+            saved.write_bytes(payload + b"tampered")
+            with self.assertRaises(ValueError):
+                updater.install_downloaded_update()
+            self.assertFalse(launched)
+        finally:
+            updater._safe_download_url = old_safe
+            updater.subprocess.Popen = orig_popen
+            try:
+                updater.reset_download()
+            except Exception:
+                pass
+
+
+class VoiceChatTests(TempDataMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.server = make_server(port=0, web_dir=app_root() / "web", db_path=Path(self._tmp.name) / "voice.db")
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        super().tearDown()
+
+    def request(self, path, method="GET", data=None):
+        body = None
+        headers = {}
+        if data is not None:
+            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(self.base + path, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read().decode("utf-8"))
+
+    def test_clean_transcript(self):
+        from backend.stt import clean_transcript
+        self.assertEqual(clean_transcript('  «متن: سلام دنیا»  '), "سلام دنیا")
+        self.assertEqual(clean_transcript("```\nمتن: این یک تست است.\n```"), "این یک تست است.")
+        self.assertEqual(clean_transcript("   "), "")
+
+    def test_transcribe_endpoint_validation_and_success(self):
+        import backend.app as app_mod
+        status, data = self.request("/api/voice/transcribe", "POST", {})
+        self.assertEqual(status, 400)
+        self.assertFalse(data.get("ok"))
+        status, _ = self.request("/api/voice/transcribe", "POST", {
+            "audio_base64": base64.b64encode(b"short").decode("ascii"), "mime": "audio/wav",
+        })
+        self.assertEqual(status, 400)
+
+        calls = []
+        original = app_mod.transcribe_local_audio
+        app_mod.transcribe_local_audio = lambda raw: (
+            calls.append(len(raw)) or "سلام، این یک تست است."
+        )
+        try:
+            wav = b"RIFF" + b"\x00" * 1200
+            status, data = self.request("/api/voice/transcribe", "POST", {
+                "audio_base64": base64.b64encode(wav).decode("ascii"),
+                "mime": "audio/wav", "language": "fa",
+            })
+            self.assertEqual(status, 200)
+            self.assertTrue(data.get("ok"))
+            self.assertEqual(data.get("text"), "سلام، این یک تست است.")
+            self.assertEqual(calls, [len(wav)])
+            status, data = self.request("/api/voice/transcribe", "POST", {
+                "audio_base64": "not-base64!!!", "mime": "audio/wav",
+            })
+            self.assertEqual(status, 400)
+        finally:
+            app_mod.transcribe_local_audio = original
+
+    def test_stt_prefers_gemini_key_from_provider_keys(self):
+        import backend.stt as stt
+        captured = {}
+
+        class FakeGemini:
+            def __init__(self, key, model, **kwargs):
+                captured["key"] = key
+                captured["model"] = model
+                captured["timeout"] = kwargs.get("timeout")
+
+            def transcribe_audio(self, audio, mime, language):
+                captured["args"] = (audio, mime, language)
+                return "  «متن: سلام دنیا»  "
+
+        original = stt.GeminiClient
+        stt.GeminiClient = FakeGemini  # type: ignore[assignment]
+        try:
+            cfg = {
+                "provider": "freepi", "api_key": "fp-key",
+                "provider_keys": {"gemini": "gem-key"},
+                "provider_models": {"gemini": {"model": "gemini-2.5-flash"}},
+            }
+            text = stt.transcribe_audio(b"RIFFaudio", "audio/wav", cfg, "fa")
+            self.assertEqual(text, "سلام دنیا")
+            self.assertEqual(captured["key"], "gem-key")
+            self.assertEqual(captured["model"], "gemini-2.5-flash")
+            self.assertEqual(captured["args"], (b"RIFFaudio", "audio/wav", "fa"))
+        finally:
+            stt.GeminiClient = original  # type: ignore[assignment]
+
+    def test_stt_falls_back_to_active_whisper_provider(self):
+        import backend.stt as stt
+        calls = {}
+
+        class FakeWhisper:
+            def __init__(self, provider, key, model, **kwargs):
+                calls["init"] = (provider, key, model)
+
+            def transcribe_audio(self, audio, mime="audio/wav", filename="speech.wav", model="whisper-1", language="fa"):
+                calls["args"] = (audio, mime, model, language)
+                return "متن ویسپر"
+
+        original = stt.OpenAICompatClient
+        stt.OpenAICompatClient = FakeWhisper  # type: ignore[assignment]
+        try:
+            cfg = {"provider": "openai", "api_key": "sk-test", "provider_models": {}, "provider_keys": {}}
+            text = stt.transcribe_audio(b"RIFFaudio", "audio/wav", cfg, "fa")
+            self.assertEqual(text, "متن ویسپر")
+            self.assertEqual(calls["init"], ("openai", "sk-test", "whisper-1"))
+            self.assertEqual(calls["args"], (b"RIFFaudio", "audio/wav", "whisper-1", "fa"))
+        finally:
+            stt.OpenAICompatClient = original  # type: ignore[assignment]
+
+    def test_openai_compat_transcribe_multipart(self):
+        from backend.providers import OpenAICompatClient
+        client = OpenAICompatClient("openai", "sk-test", "whisper-1")
+        captured = {}
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps({"text": "سلام از ویسپر"}).encode("utf-8")
+
+        def fake_open(req, model):
+            captured["url"] = req.full_url
+            captured["data"] = req.data
+            captured["headers"] = dict(req.headers)
+            captured["model"] = model
+            return Resp()
+
+        client._open = fake_open  # type: ignore[method-assign]
+        out = client.transcribe_audio(b"RIFFdata", "audio/wav", filename="speech.wav", model="whisper-1", language="fa")
+        self.assertEqual(out, "سلام از ویسپر")
+        self.assertTrue(captured["url"].endswith("/audio/transcriptions"))
+        self.assertEqual(captured["model"], "whisper-1")
+        headers = {str(k).lower(): v for k, v in captured["headers"].items()}
+        self.assertIn("multipart/form-data; boundary=", headers.get("content-type", ""))
+        self.assertIn('name="file"; filename="speech.wav"', captured["data"].decode("utf-8", errors="ignore"))
+        self.assertIn("RIFFdata", captured["data"].decode("utf-8", errors="ignore"))
+        self.assertEqual(headers.get("authorization"), "Bearer sk-test")
+
+    def test_voice_stt_settings_and_status(self):
+        from backend import stt as stt_mod
+        status, data = self.request("/api/voice/stt/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(data.get("engine"), "local")
+        self.assertFalse(data.get("local", {}).get("installed"))
+        status, data = self.request("/api/settings")
+        self.assertEqual(data.get("settings", {}).get("voice_stt_engine"), "local")
+        fake_mdl = Path(self._tmp.name) / "stt_model" / stt_mod.VOSK_MODEL_NAME / "am" / "final.mdl"
+        fake_mdl.parent.mkdir(parents=True, exist_ok=True)
+        fake_mdl.write_bytes(b"fake")
+        status, data = self.request("/api/voice/stt/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(data.get("engine"), "local")
+        self.assertTrue(data.get("local", {}).get("installed"))
+        status, data = self.request("/api/voice/stt/delete", "POST", {})
+        self.assertEqual(status, 200)
+        self.assertFalse(data.get("local", {}).get("installed"))
+        status, data = self.request("/api/settings")
+        self.assertEqual(data.get("settings", {}).get("voice_stt_engine"), "local")
+
+    def test_voice_flag_adds_spoken_chat_note(self):
+        import backend.app as app_mod
+        self.request("/api/settings", "POST", {"api_key": "AIzaKeyForVoice"})
+        captured = {}
+
+        class FakeClient:
+            def stream_content(self, contents, system_prompt=None, on_status=None, **kwargs):
+                captured["system"] = system_prompt
+                yield "سلام! "
+                yield "چطوری؟"
+
+        original = app_mod._client_from_config
+        app_mod._client_from_config = lambda *a, **k: FakeClient()
+        try:
+            body = json.dumps({"message": "سلام", "voice": True}, ensure_ascii=False).encode("utf-8")
+            req = urllib.request.Request(
+                self.base + "/api/chat", data=body,
+                headers={"Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw = resp.read().decode("utf-8")
+            self.assertIn("سلام! ", raw)
+            self.assertIn("ویس چت", captured["system"])
+            self.assertIn("۱ تا ۳ جمله", captured["system"])
+        finally:
+            app_mod._client_from_config = original
 
 
 if __name__ == "__main__":

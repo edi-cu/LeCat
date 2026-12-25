@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "LeCat"
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.2.0"
 # Release builds use the normal LeCat data folder shared across installed versions.
 IS_TEST_BUILD = False
 APP_DATA_NAME = f"{APP_NAME}-Test-{APP_VERSION}" if IS_TEST_BUILD else APP_NAME
@@ -70,6 +70,15 @@ DEFAULT_TTS_VOICES = {
     "tinyava": "parisa",
     "ai": "",
 }
+VOICE_STT_ENGINES = ("local",)
+DEFAULT_VOICE_STT_ENGINE = "local"
+CURSOR_PACKS = ("kitty", "klein", "off")
+DEFAULT_CURSOR_PACK = "kitty"
+
+
+def normalize_voice_stt_engine(value) -> str:
+    # Voice chat speech-to-text is always local/offline (Vosk Persian).
+    return "local"
 
 
 def normalize_tts_engine(value) -> str:
@@ -158,6 +167,7 @@ def load_config() -> dict:
         "plan_daily_minutes": 30,
         "tts_engine": DEFAULT_TTS_ENGINE,
         "tts_voices": {},
+        "voice_stt_engine": DEFAULT_VOICE_STT_ENGINE,
         "auto_read_enabled": False,
         "auto_read_results": True,
         "auto_read_quiz_qa": False,
@@ -167,6 +177,8 @@ def load_config() -> dict:
         "user_name": "",
         "last_seen_version": "",
         "gamma_api_key": "",
+        "snow_theme_enabled": True,
+        "cursor_pack": DEFAULT_CURSOR_PACK,
     }
     try:
         if path.exists():
@@ -239,6 +251,7 @@ def load_config() -> dict:
         cfg["plan_daily_minutes"] = 30
     cfg["tts_engine"] = normalize_tts_engine(cfg.get("tts_engine"))
     cfg["tts_voices"] = normalize_tts_voices(cfg.get("tts_voices"))
+    cfg["voice_stt_engine"] = normalize_voice_stt_engine(cfg.get("voice_stt_engine"))
     cfg["auto_read_enabled"] = bool(cfg.get("auto_read_enabled"))
     cfg["auto_read_results"] = bool(cfg.get("auto_read_results", True))
     cfg["auto_read_quiz_qa"] = bool(cfg.get("auto_read_quiz_qa"))
@@ -249,6 +262,9 @@ def load_config() -> dict:
     cfg["user_name"] = " ".join(str(cfg.get("user_name") or "").split())[:40]
     cfg["last_seen_version"] = str(cfg.get("last_seen_version") or "").strip()[:32]
     cfg["gamma_api_key"] = str(cfg.get("gamma_api_key") or "").strip()
+    cfg["snow_theme_enabled"] = bool(cfg.get("snow_theme_enabled", True))
+    cursor_pack = str(cfg.get("cursor_pack") or DEFAULT_CURSOR_PACK).strip().lower()
+    cfg["cursor_pack"] = cursor_pack if cursor_pack in CURSOR_PACKS else DEFAULT_CURSOR_PACK
     return cfg
 
 
@@ -309,6 +325,7 @@ def save_config(cfg: dict) -> None:
         "plan_daily_minutes": max(5, min(480, _safe_int(cfg.get("plan_daily_minutes"), 30))),
         "tts_engine": normalize_tts_engine(cfg.get("tts_engine")),
         "tts_voices": normalize_tts_voices(cfg.get("tts_voices")),
+        "voice_stt_engine": normalize_voice_stt_engine(cfg.get("voice_stt_engine")),
         "auto_read_enabled": bool(cfg.get("auto_read_enabled")),
         "auto_read_results": bool(cfg.get("auto_read_results", True)),
         "auto_read_quiz_qa": bool(cfg.get("auto_read_quiz_qa")),
@@ -318,6 +335,9 @@ def save_config(cfg: dict) -> None:
         "user_name": " ".join(str(cfg.get("user_name") or "").split())[:40],
         "last_seen_version": str(cfg.get("last_seen_version") or "").strip()[:32],
         "gamma_api_key": str(cfg.get("gamma_api_key") or "").strip(),
+        "snow_theme_enabled": bool(cfg.get("snow_theme_enabled", True)),
+        "cursor_pack": str(cfg.get("cursor_pack") or DEFAULT_CURSOR_PACK).strip().lower()
+        if str(cfg.get("cursor_pack") or DEFAULT_CURSOR_PACK).strip().lower() in CURSOR_PACKS else DEFAULT_CURSOR_PACK,
     }
     tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)

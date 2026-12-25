@@ -693,6 +693,34 @@ class GeminiClient:
         )
         return text.strip()
 
+    def transcribe_audio(self, audio_bytes: bytes, mime_type: str = "audio/wav",
+                         language: str = "fa") -> str:
+        """Transcribe a short spoken question (used by the voice chat mode)."""
+        self._require_key()
+        b64 = base64.b64encode(audio_bytes).decode("ascii")
+        lang_name = "فارسی" if str(language or "").lower().startswith("fa") else str(language or "")
+        prompt = (
+            f"این یک قطعه صدای کوتاه از یک پرسش یا صحبت {lang_name} است. "
+            "فقط متن دقیق گفته‌شده را به همان زبان بنویس؛ بدون توضیح، بدون ترجمه، "
+            "بدون علامت نقل‌قول و بدون اضافه‌کردن چیزی از خودت. "
+            "اگر بخشی نامفهوم بود همان را حذف کن."
+        )
+        contents = [{
+            "role": "user",
+            "parts": [
+                {"inline_data": {"mime_type": mime_type or "audio/wav", "data": b64}},
+                {"text": prompt},
+            ],
+        }]
+        text = self.generate_content(
+            contents,
+            system_prompt="تو یک رونویس‌گر دقیق گفتار هستی. فقط متن شنیده‌شده را بنویس.",
+            temperature=0.0,
+            max_tokens=2048,
+            max_retry_wait=20.0,
+        )
+        return text.strip()
+
     def test_connection(self) -> str:
         contents = [{"role": "user", "parts": [{"text": "فقط بنویس: سلام"}]}]
         return self.generate_content(contents, temperature=0.0, max_tokens=32)
