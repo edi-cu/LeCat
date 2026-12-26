@@ -8,7 +8,7 @@
 
 دستیار مطالعه‌ی فارسی، منبع‌محور و دسکتاپ — کتاب‌ها و جزوه‌هایت را به گفتگو، خلاصه، فلش‌کارت، آزمون، پادکست و ارائه تبدیل می‌کند.
 
-[![Version](https://img.shields.io/badge/version-1.3.0-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
+[![Version](https://img.shields.io/badge/version-1.3.1-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/edi-cu/LeCat/releases)
 [![Offline TTS](https://img.shields.io/badge/Offline_TTS-tiny--ava-35a06b?style=for-the-badge)](https://github.com/edi-cu/LeCat)
@@ -214,5 +214,5 @@ build.py      ساخت فایل اجرایی
 ---
 
 <div align="center" dir="rtl">
-<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.3.0</sub>
+<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.3.1</sub>
 </div>

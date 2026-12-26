@@ -1,0 +1,24 @@
+{
+  "name": "Ketab OCR",
+  "package": "ketab-ocr",
+  "default_version": "v10",
+  "versions": ["v10", "v9", "v8", "v7", "v6", "v5", "v4", "v3"],
+  "reader": {"line_height": 48, "decoder": "ctc", "parameters": "5.6M", "files": "models/<version>.onnx, pytorch/<version>.safetensors"},
+  "book_models": {"lines": "book/lines.onnx", "layout": "book/layout.onnx", "couplets": "book/couplets.onnx", "english": "book/english.onnx", "tables": "book/tables.onnx"},
+  "contract": 1,
+  "files": {
+    "models/v10.onnx": "98208e30cc78d10baa4db833f6152904b70ff36d9690fb96dc310ae23e15d144",
+    "models/v3.onnx": "fd367c5c52c7d738b1b04a3ee127d970f0e6861da189b937dd543eb87c7ec519",
+    "models/v4.onnx": "1910d3afa6f53912b23230f64f1232f5bc52b4ccc9760d6a7433bc9cee36c7e9",
+    "models/v5.onnx": "561717b1e0a0ef21aa4607f500afb9af7dc61b976708e59961adb31f7370c8f7",
+    "models/v6.onnx": "71fab38b7accd5862500d1c7d237c2257fb2bceb778f597c37f573bafc1f5840",
+    "models/v7.onnx": "322291160d4137ac84399aef269410b11c4aa2afb4169f44c7ed7e3ab5415188",
+    "models/v8.onnx": "7ed63e8285d0fb311de0803cbcb6275e6320f659362fcd9e37d34ccc599ad3c1",
+    "models/v9.onnx": "152c0acf6647ed4a27cf7bc4d64ec64be9f2502635147a44974e579bd374fda6",
+    "book/couplets.onnx": "dde9a28ca81d40702cce02293f76321425727a976eb74cddb74b15693f649139",
+    "book/english.onnx": "4fe33db7096d5f684c4432f857f395c82a6cdfae783bee493aff207ee1e888fb",
+    "book/layout.onnx": "64adb853ad237a360abba97dbebd40e57e6074368c1ad6673b11430e9d0a565d",
+    "book/lines.onnx": "6e58ad7b36ebe196f8dfabc26bb5a47e2dde247d8aba0c084149a00ef67af85e",
+    "book/tables.onnx": "d57a942af6a2f57d6a4a0372573c696a2379bf5857c45e2ac69993f3b334514b"
+  }
+}

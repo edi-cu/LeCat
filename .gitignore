@@ -11,7 +11,7 @@ env/
 .env
 .env.*
 *.key
-config.json
+/config.json
 
 # User data / generated study files
 data/

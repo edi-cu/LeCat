@@ -3199,23 +3199,23 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
             self.assertEqual(res["latest_version"], "1.0.0")
 
             updater._github_get = lambda url, proxy="", timeout=12: {  # type: ignore[assignment]
-                "tag_name": "v1.3.1", "name": "LeCat 1.3.1", "body": "تغییرات جدید",
-                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.3.1",
+                "tag_name": "v1.3.2", "name": "LeCat 1.3.2", "body": "تغییرات جدید",
+                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.3.2",
                 "published_at": "2026-12-25T00:00:00Z",
                 "assets": [
                     {"id": 1, "name": "notes.txt", "size": 10, "browser_download_url": "https://github.com/x/notes.txt"},
-                    {"id": 2, "name": "LeCat-1.3.1-win64.zip", "size": 123456,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.1/LeCat-1.3.1-win64.zip",
+                    {"id": 2, "name": "LeCat-1.3.2-win64.zip", "size": 123456,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.2/LeCat-1.3.2-win64.zip",
                      "digest": "sha256:abc"},
-                    {"id": 3, "name": "LeCat-Setup-1.3.1.exe", "size": 654321,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.1/LeCat-Setup-1.3.1.exe",
+                    {"id": 3, "name": "LeCat-Setup-1.3.2.exe", "size": 654321,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.2/LeCat-Setup-1.3.2.exe",
                      "digest": "sha256:def"},
                 ],
             }
             res = updater.check_updates(force=True)
             self.assertTrue(res["update_available"])
-            self.assertEqual(res["latest_version"], "1.3.1")
-            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.3.1.exe")
+            self.assertEqual(res["latest_version"], "1.3.2")
+            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.3.2.exe")
             self.assertTrue(updater.is_newer("v1.2.0", "1.0.0"))
             self.assertFalse(updater.is_newer("v1.0.0", "1.0.0"))
 

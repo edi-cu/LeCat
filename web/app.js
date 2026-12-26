@@ -1982,7 +1982,7 @@ function applySettingsUI() {
   const outDir = $('#about-output-dir');
   if (outDir) outDir.textContent = s.output_dir || '—';
   const ver = $('#about-version');
-  if (ver) ver.textContent = s.version || '1.3.0';
+  if (ver) ver.textContent = s.version || '1.3.1';
   const sidebarVer = $('#sidebar-version');
   if (sidebarVer && s.version) sidebarVer.textContent = `LeCat v${s.version}`;
   const testBadge = $('#test-build-badge');
@@ -8324,6 +8324,9 @@ async function deleteExamPlan(id) {
 
 /* ===================== Welcome, name & daily greeting ===================== */
 const WHATS_NEW_NOTES = {
+  '1.3.1': [
+    'رفع نمایش دوباره پنجره تغییرات نسخه هنگام باز کردن نسخه قبلی بعد از انتشار آپدیت',
+  ],
   '1.3.0': [
     'OCR خودکار و آفلاین جزوه‌های اسکن‌شده با مدل Ketab OCR؛ بدون نیاز به کلید و اینترنت',
     'اعلام صفحات ناخوانا یا مشکوک و امکان OCR دوباره با Gemini به‌عنوان جایگزین',
@@ -8503,7 +8506,8 @@ async function maybeShowStartupModals() {
     setTimeout(() => openWelcomeModal('welcome'), 350);
     return;
   }
-  if (version && String(s.last_seen_version || '').trim() !== version) {
+  const seen = String(s.last_seen_version || '').trim();
+  if (version && (!seen || compareVersions(version, seen) > 0)) {
     setTimeout(() => openWhatsNewModal(version), 400);
     return;
   }
@@ -8518,8 +8522,21 @@ function stopUpdatePolling() {
   }
 }
 
+function compareVersions(a, b) {
+  // Returns 1 if a is newer than b, -1 if older, 0 if equal.
+  const parts = (value) => String(value || '').trim().toLowerCase().replace(/^v/, '')
+    .split(/[^0-9]+/).filter((x) => x !== '').map(Number);
+  const pa = parts(a), pb = parts(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  return 0;
+}
+
 function updateCurrentVersion() {
-  return (state.settings && state.settings.version) || '1.3.0';
+  return (state.settings && state.settings.version) || '1.3.1';
 }
 
 function renderUpdateAll() {
