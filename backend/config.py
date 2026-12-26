@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "LeCat"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 # Release builds use the normal LeCat data folder shared across installed versions.
 IS_TEST_BUILD = False
 APP_DATA_NAME = f"{APP_NAME}-Test-{APP_VERSION}" if IS_TEST_BUILD else APP_NAME

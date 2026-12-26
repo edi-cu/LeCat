@@ -1,0 +1,17 @@
+Ketab OCR models bundled with LeCat
+===================================
+
+Files:
+- lines.onnx        text-line detector (PP-OCRv5 mobile detector, DBNet)
+- v10.onnx          Ketab OCR Persian reader v10 (CNN + transformer, CTC)
+- v10-alphabet.json character table used by the reader
+- config.json       model metadata and SHA-256 hashes
+- ocr-worker.js     LeCat Web Worker that runs the models with ONNX Runtime Web
+
+Source: https://github.com/iw4p/ketab-ocr and https://huggingface.co/iw4p/ketab-ocr
+Pinned Hugging Face revision: 0aad2d7444c142b433e19ddf7c2f62520db8bd1b
+License: Apache-2.0 (see LICENSE in this directory)
+
+SHA-256:
+- lines.onnx: 6e58ad7b36ebe196f8dfabc26bb5a47e2dde247d8aba0c084149a00ef67af85e
+- v10.onnx:   98208e30cc78d10baa4db833f6152904b70ff36d9690fb96dc310ae23e15d144

@@ -13,6 +13,13 @@ import threading
 import webbrowser
 from pathlib import Path
 
+# PyInstaller windowed builds start without console streams; some libraries
+# (PyMuPDF warnings, traceback printing) write to them, so give them a sink.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
 from backend.app import make_server
 from backend.config import APP_DISPLAY_NAME, APP_NAME, APP_VERSION, app_root, data_dir, load_config, save_config
 
@@ -32,6 +39,73 @@ def _write_log(message: str) -> None:
             fh.write(f"[run] {message}\n")
     except Exception:
         pass
+
+
+def _install_webview_permissions(window) -> None:
+    """Allow microphone/clipboard access for LeCat's own local origin without the
+    WebView2 permission bar that shows the raw http://127.0.0.1 address."""
+    try:
+        import time
+
+        native = None
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            native = getattr(window, "native", None)
+            if native is not None and getattr(native, "webview", None) is not None:
+                break
+            time.sleep(0.1)
+        if native is None:
+            return
+        import clr  # type: ignore  # noqa: F401
+        import System  # type: ignore  # noqa: F401
+        from System import Action
+
+        control = native.webview
+        allowed_kinds = {"Microphone", "ClipboardRead"}
+        hooked = {"done": False}
+
+        def hook_core(core) -> None:
+            if core is None or hooked["done"]:
+                return
+            hooked["done"] = True
+
+            def on_permission(sender, args) -> None:
+                try:
+                    uri = str(args.Uri or "")
+                    kind = str(args.PermissionKind or "")
+                    if not (uri.startswith("http://127.0.0.1:") or uri.startswith("http://localhost:")):
+                        return
+                    if kind not in allowed_kinds:
+                        return
+                    state_type = args.State.GetType()
+                    args.State = System.Enum.Parse(state_type, "Allow")
+                    args.Handled = True
+                except Exception:
+                    pass
+
+            core.PermissionRequested += on_permission
+
+        def on_ready(sender, args) -> None:
+            try:
+                if args.IsSuccess and sender.CoreWebView2 is not None:
+                    hook_core(sender.CoreWebView2)
+            except Exception as exc:
+                _write_log(f"webview permission hook failed: {type(exc).__name__}: {exc}")
+
+        def attach() -> None:
+            try:
+                try:
+                    control.CoreWebView2InitializationCompleted += on_ready
+                except Exception:
+                    pass
+                if control.CoreWebView2 is not None:
+                    hook_core(control.CoreWebView2)
+            except Exception as exc:
+                _write_log(f"webview permission hook failed: {type(exc).__name__}: {exc}")
+
+        control.Invoke(Action(attach))
+    except Exception as exc:
+        _write_log(f"webview permission setup failed: {type(exc).__name__}: {exc}")
 
 
 def _work_area() -> tuple[int, int, int, int]:
@@ -163,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
                     icon_path = str(candidate)
             except Exception:
                 icon_path = ""
-            webview.start(icon=icon_path or None)
+            webview.start(func=_install_webview_permissions, args=(window,), icon=icon_path or None)
         except KeyboardInterrupt:
             pass
         except Exception as exc:  # pywebview missing or failed to start

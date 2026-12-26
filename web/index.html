@@ -72,7 +72,7 @@
           <img src="/assets/logo-128.png" alt="">
           <p>هر کتاب یک ماجراجویی است؛ با LeCat قدم‌به‌قدم کشفش کن.</p>
         </div>
-        <div class="version" id="sidebar-version">LeCat v1.2.0</div>
+        <div class="version" id="sidebar-version">LeCat v1.3.0</div>
         <div class="test-build-badge" id="test-build-badge" hidden>نسخه آزمایشی</div>
       </div>
     </aside>
@@ -206,6 +206,14 @@
                 <div class="voice-eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
                 <div class="voice-status" id="voice-status">گوش می‌دهم…</div>
                 <div class="voice-substatus" id="voice-substatus">هر وقت حرفت تمام شد، خودم جواب می‌دم.</div>
+                <div class="voice-permission" id="voice-permission" hidden>
+                  <div class="voice-permission-title">🎙️ دسترسی میکروفون فعال نیست</div>
+                  <p class="voice-permission-text" id="voice-permission-text">برای صحبت با LeCat، اجازه دسترسی به میکروفون لازم است. اگر قبلاً اجازه ندادی، از اینجا دوباره درخواست کن یا در تنظیمات ویندوز، دسترسی میکروفون را برای LeCat فعال کن.</p>
+                  <div class="voice-permission-actions">
+                    <button class="btn btn-primary btn-sm" id="voice-mic-retry-btn" type="button">🔄 درخواست دوباره دسترسی</button>
+                    <button class="btn btn-ghost btn-sm" id="voice-mic-settings-btn" type="button">⚙️ تنظیمات میکروفون ویندوز</button>
+                  </div>
+                </div>
               </div>
               <div class="voice-live" id="voice-live" hidden>
                 <div class="voice-bubble voice-user" id="voice-heard" hidden></div>
@@ -979,14 +987,17 @@
                 </div>
               </div>
               <ul class="info-list">
-                <li><span>نسخه</span><span id="about-version">1.2.0</span></li>
+                <li><span>نسخه</span><span id="about-version">1.3.0</span></li>
                 <li><span>محل داده‌ها</span><span class="ltr path" id="about-data-dir">—</span></li>
                 <li><span>محل خروجی‌ها</span><span class="ltr path" id="about-output-dir">—</span></li>
               </ul>
               <div class="notice">
                 <strong>یادآوری:</strong> LeCat هیچ کلیدی را در کد یا سرور ذخیره نمی‌کند. مراقب کلید خودت باش و آن را با کسی به اشتراک نگذار.
               </div>
-              <small class="muted">صدای آفلاین tiny-ava (Mehdi Allahyari / OncillaAI) — مجوز مدل CC BY 4.0.</small>
+              <small class="muted">صدای آفلاین tiny-ava (Mehdi Allahyari / OncillaAI) — مجوز مدل CC BY 4.0. برای دیدن لایسنس همه بخش‌ها و کتابخانه‌ها، «مجوزها و اعتبارها» را باز کن.</small>
+              <div class="about-licenses-row">
+                <button class="btn btn-soft btn-sm" id="open-licenses-btn" type="button">📜 مجوزها و اعتبارها</button>
+              </div>
               <div class="about-update-box" id="settings-update">
                 <div class="about-update-head">
                   <strong>آپدیت برنامه</strong>
@@ -1115,7 +1126,7 @@
               <div class="tts-offline-actions">
                 <button class="btn btn-soft btn-sm" id="voice-stt-download-btn" type="button">دانلود مدل آفلاین (حدود ۶۰ مگابایت)</button>
                 <button class="btn btn-ghost btn-sm" id="voice-stt-cancel-btn" type="button" hidden>لغو دانلود</button>
-                <button class="btn btn-danger-soft btn-sm" id="voice-stt-delete-btn" type="button" hidden>حذف مدل آفلاین</button>
+                <button class="btn btn-danger-soft btn-sm" id="voice-stt-delete-btn" type="button" hidden>حذف مدل</button>
               </div>
               <div class="tts-offline-error" id="voice-stt-error" hidden></div>
             </div>
@@ -1197,6 +1208,7 @@
   <script src="/cursor-theme.js"></script>
   <script src="/custom-select.js"></script>
   <script src="/snow-theme.js"></script>
+  <script src="/ketab-ocr.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

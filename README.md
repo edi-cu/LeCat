@@ -8,7 +8,7 @@
 
 دستیار مطالعه‌ی فارسی، منبع‌محور و دسکتاپ — کتاب‌ها و جزوه‌هایت را به گفتگو، خلاصه، فلش‌کارت، آزمون، پادکست و ارائه تبدیل می‌کند.
 
-[![Version](https://img.shields.io/badge/version-1.2.0-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
+[![Version](https://img.shields.io/badge/version-1.3.0-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/edi-cu/LeCat/releases)
 [![Offline TTS](https://img.shields.io/badge/Offline_TTS-tiny--ava-35a06b?style=for-the-badge)](https://github.com/edi-cu/LeCat)
@@ -36,7 +36,11 @@
 <tbody>
 <tr>
 <td align="right">📚 <strong>کتابخانه‌ی منابع</strong></td>
-<td align="right">PDF، Word، PowerPoint، Markdown، HTML، متن، CSV و JSON را می‌خواند و صفحات ناخوانا را گزارش می‌دهد</td>
+<td align="right">PDF، Word، PowerPoint، Markdown، HTML، متن، CSV و JSON را می‌خواند، صفحات اسکن‌شده را خودکار OCR می‌کند و صفحات ناخوانا یا مشکوک را گزارش می‌دهد</td>
+</tr>
+<tr>
+<td align="right">🖨️ <strong>OCR خودکار و آفلاین</strong></td>
+<td align="right">OCR محلی صفحات اسکن‌شده از همان لحظه‌ی افزودن جزوه با مدل Ketab OCR بدون اینترنت و کلید API؛ اعلام متن مشکوک و ناخوانا و امکان OCR دوباره با Gemini به‌عنوان جایگزین در صورت داشتن کلید</td>
 </tr>
 <tr>
 <td align="right">💬 <strong>گفتگوی تدریسی</strong></td>
@@ -106,7 +110,7 @@
 <h2 dir="rtl">&rlm;🧠 معماری فنی</h2>
 <p dir="rtl">&rlm;LeCat یک <strong>سامانه‌ی پرسش‌وپاسخ منبع‌محور مبتنی بر RAG</strong> است که به‌صورت محلی اجرا می‌شود؛ در حالت منبع‌محور، پاسخ‌ها بر پایه‌ی بازیابی و استناد به منابع کاربر ساخته می‌شوند.</p>
 <ul dir="rtl">
-<li><strong>بازیابی و استناد:</strong> استخراج متن در سطح صفحه/بخش، OCR اختیاری صفحات اسکن‌شده، ذخیره‌سازی در SQLite، بازیابی واژگانی صفحات مرتبط با پرسش و نمایش استناد (منبع، بخش و متن).</li>
+<li><strong>بازیابی و استناد:</strong> استخراج متن در سطح صفحه/بخش، OCR خودکار محلی صفحات اسکن‌شده با Ketab OCR (و OCR دوباره اختیاری با Gemini)، تشخیص متن مشکوک و ناخوانا، ذخیره‌سازی در SQLite، بازیابی واژگانی صفحات مرتبط با پرسش و نمایش استناد (منبع، بخش و متن).</li>
 <li><strong>تولید پاسخ مقید به منبع:</strong> تزریق زمینه‌ی بازیابی‌شده و دستورهای Grounding به مدل برای پاسخ مستند و ارجاع‌دار.</li>
 <li><strong>طراحی شبه‌چندعاملی:</strong> بخش‌های تخصصی بازیابی، آموزشگر، آزمون و ارزیاب، تولید محتوا، برنامه‌ریز و پادکست زیر یک لایه‌ی هماهنگ‌کننده؛ ساختار آماده‌ی گسترش به هماهنگی چندعاملی، هرچند فعلاً کاملاً خودمختار نیست.</li>
 <li><strong>زیرساخت:</strong> لایه‌ی چندسرویس‌دهنده (۱۳ سرویس آنلاین + Ollama)، سرور محلی پایتون، SQLite، رابط وب بدون build و پوسته‌ی دسکتاپ pywebview.</li>
@@ -173,7 +177,7 @@ build.py      ساخت فایل اجرایی
 - منابع، فلش‌کارت‌ها، گفتگوها و تنظیمات در `%APPDATA%\LeCat` (یا مسیر دلخواه `LECAT_DATA_DIR`) ذخیره می‌شوند.
 - کلیدهای سرویس‌ها فقط روی دستگاه خودت می‌مانند و در پشتیبان ZIP قرار نمی‌گیرند.
 - خروجی‌ها در پوشه‌ی خروجی و زیرپوشه‌ی هر بخش ذخیره می‌شوند.
-- برای استفاده از سرویس‌های آنلاین به اینترنت نیاز است؛ مدل آفلاین tiny-ava و مدل تشخیص گفتار فارسی Vosk اختیاری هستند و فقط با درخواست خودت دانلود می‌شوند.
+- برای استفاده از سرویس‌های آنلاین به اینترنت نیاز است؛ OCR جزوه‌های اسکن‌شده به‌صورت محلی و آفلاین در WebView2 انجام می‌شود و بدون اینترنت کار می‌کند. مدل آفلاین tiny-ava و مدل تشخیص گفتار فارسی Vosk اختیاری هستند و فقط با درخواست خودت دانلود می‌شوند. OCR دوباره با Gemini فقط وقتی و به‌صورتی که خودت از داخل منبع درخواست کنی اجرا می‌شود.
 
 ## 📄 لایسنس و اعتبارها
 
@@ -181,8 +185,9 @@ build.py      ساخت فایل اجرایی
 - فونت **[Vazirmatn](https://github.com/rastikerdar/vazirmatn)** تحت لایسنس OFL.
 - مدل صوتی **[tiny-ava](https://github.com/mallahyari/tiny-ava)** ساخته‌ی Mehdi Allahyari / OncillaAI تحت لایسنس CC BY 4.0 (مدل همراه برنامه نیست و در صورت نیاز دانلود می‌شود).
 - موتور تشخیص گفتار آفلاین **[Vosk](https://alphacephei.com/vosk/)** و مدل فارسی `vosk-model-small-fa-0.5` تحت لایسنس Apache-2.0 (مدل همراه برنامه نیست و در صورت نیاز از تنظیمات دانلود می‌شود).
+- موتور OCR محلی **[Ketab OCR](https://github.com/iw4p/ketab-ocr)** (خواننده v10 و تشخیص‌دهنده خطوط بر پایه PaddleOCR PP-OCRv5) تحت لایسنس Apache-2.0؛ مدل‌ها همراه برنامه قرار دارند.
 - موتور **[ONNX Runtime Web](https://onnxruntime.ai/)** تحت لایسنس MIT.
-- کتابخانه‌های جانبی (از جمله `edge-tts` تحت LGPL-3.0 و سایر وابستگی‌ها) لایسنس خودشان را دارند.
+- پردازش PDF با **PyMuPDF** (AGPL-3.0 یا لایسنس تجاری Artifex)؛ کتابخانه‌های جانبی دیگر (از جمله `edge-tts` تحت LGPL-3.0، `pywebview` تحت BSD-3-Clause، `python-docx` و `python-pptx` و `genanki` تحت MIT و `Pillow` تحت MIT-CMU) لایسنس خودشان را دارند. فهرست کامل مجوزها و اعتبارها داخل برنامه در بخش «درباره LeCat ← مجوزها و اعتبارها» هم دیده می‌شود.
 
 <div dir="rtl" align="center">
 <picture>
@@ -209,5 +214,5 @@ build.py      ساخت فایل اجرایی
 ---
 
 <div align="center" dir="rtl">
-<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.2.0</sub>
+<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.3.0</sub>
 </div>

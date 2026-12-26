@@ -54,9 +54,9 @@ from .config import (
     resolve_export_dir,
     save_config,
 )
-from .db import Database, now_iso
+from .db import Database, OCR_PIPELINE_VERSION, now_iso
 from .exporter import ExportError, export_cards, export_markdown, slugify, unique_path
-from .extractor import SUPPORTED_EXTENSIONS, ExtractionError, extract_file, render_pdf_page
+from .extractor import (SUPPORTED_EXTENSIONS, ExtractionError, assess_text_quality, clean_text, extract_file, render_pdf_page)
 from .gemini import GeminiClient, GeminiError, history_to_contents
 from .providers import AnthropicClient, OpenAICompatClient
 from .retrieval import build_chat_context
@@ -265,8 +265,11 @@ def _public_settings() -> dict:
             (p for p in PROVIDERS if p != "ollama" and str(saved_keys.get(p) or "").strip()),
             "gemini",
         )
+    saved_provider_keys = cfg.get("provider_keys") if isinstance(cfg.get("provider_keys"), dict) else {}
+    gemini_key = (cfg.get("api_key") if provider == "gemini" else "") or saved_provider_keys.get("gemini") or ""
     return {
         "has_key": bool(cfg.get("api_key")),
+        "has_gemini_key": bool(str(gemini_key).strip()),
         "key_masked": mask_key(cfg.get("api_key", "")),
         "provider": provider,
         "provider_label": PROVIDER_LABELS.get(provider, provider),
@@ -1062,6 +1065,9 @@ class LeCatHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        # Enable SharedArrayBuffer for multi-threaded ONNX Runtime Web (same-origin only app).
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
@@ -1345,6 +1351,20 @@ class LeCatHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/update/status":
             self._json(200, {"ok": True, "status": updater.download_status()})
+            return
+        m = re.fullmatch(r"/api/sources/(\d+)/ocr/pages/(\d+)/image", path)
+        if m:
+            src = self.db.get_source(int(m.group(1)))
+            if not src:
+                self._error(404, "منبع پیدا نشد.")
+                return
+            if src.get("kind") != "pdf":
+                raise ValueError("تصویر صفحه فقط برای منابع PDF در دسترس است.")
+            page_no = int(m.group(2))
+            if page_no < 1 or page_no > int(src.get("pages_count") or 0):
+                raise ValueError("شماره صفحه نامعتبر است.")
+            png = render_pdf_page(src["stored_path"], page_no, scale=2.0)
+            self._send_bytes(200, png, "image/png", {"Cache-Control": "private, max-age=600"})
             return
         if path == "/api/fs/list":
             raw_path = (query.get("path") or [""])[0]
@@ -2182,6 +2202,21 @@ class LeCatHandler(BaseHTTPRequestHandler):
             self._handle_ocr(int(m_ocr.group(1)))
             return
 
+        m_ocr_page = re.fullmatch(r"/api/sources/(\d+)/pages/(\d+)/ocr", path)
+        if m_ocr_page:
+            self._handle_ocr_page_result(int(m_ocr_page.group(1)), int(m_ocr_page.group(2)))
+            return
+
+        if path == "/api/system/open-mic-settings":
+            if os.name != "nt":
+                raise ValueError("باز کردن تنظیمات میکروفون فقط در ویندوز پشتیبانی می‌شود.")
+            try:
+                os.startfile("ms-settings:privacy-microphone")  # type: ignore[attr-defined]
+            except Exception:
+                subprocess.Popen(["cmd", "/c", "start", "", "ms-settings:privacy-microphone"])
+            self._json(200, {"ok": True})
+            return
+
         if path == "/api/generate":
             self._handle_generate()
             return
@@ -2578,15 +2613,38 @@ class LeCatHandler(BaseHTTPRequestHandler):
 
     # ---------------- OCR for scanned PDF pages ----------------
     def _handle_ocr(self, source_id: int) -> None:
+        """Optional Gemini OCR fallback, only run manually from inside a source."""
+        body = self._read_json()
         src = self.db.get_source(source_id)
         if not src:
             self._error(404, "منبع پیدا نشد.")
             return
         if src.get("kind") != "pdf":
             raise ValueError("OCR فقط برای فایل‌های PDF اسکن‌شده و تصویری پشتیبانی می‌شود.")
-        pages = self.db.get_pages_needing_ocr(source_id)
+        pages_count = int(src.get("pages_count") or 0)
+        scope = str(body.get("scope") or "").strip().lower()
+        requested = body.get("pages")
+        pages: list[dict] = []
+        if isinstance(requested, list) and requested:
+            clean_pages: list[int] = []
+            for value in requested:
+                try:
+                    page_no = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if 1 <= page_no <= pages_count and page_no not in clean_pages:
+                    clean_pages.append(page_no)
+            pages = [{"page": n} for n in sorted(clean_pages)]
+        elif scope == "all":
+            pages = [{"page": n} for n in range(1, pages_count + 1)]
+        else:
+            pages = [
+                {"page": p["page"]}
+                for p in self.db.get_pages(source_id)
+                if p.get("status") in ("needs_ocr", "unclear")
+            ]
         if not pages:
-            raise ValueError("این منبع صفحه ناخوانا یا اسکن‌شده‌ای برای OCR ندارد.")
+            raise ValueError("این منبع صفحه ناخوانا یا مشکوکی برای OCR ندارد.")
         cfg = load_config()
         if normalize_provider(cfg.get("provider")) == "gemini":
             has_gemini_key = bool(cfg.get("api_key"))
@@ -2595,7 +2653,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
         if not has_gemini_key:
             self._json(400, {
                 "ok": False,
-                "error": "برای OCR ابتدا کلید Gemini خود را در بخش تنظیمات وارد کنید.",
+                "error": "برای OCR با Gemini ابتدا کلید Gemini خود را در بخش تنظیمات وارد کنید.",
                 "needs_key": True,
             })
             return
@@ -2613,6 +2671,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         succeeded = 0
+        unclear_count = 0
         errors: list[dict] = []
         try:
             total = len(pages)
@@ -2623,14 +2682,19 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 try:
                     png = render_pdf_page(src["stored_path"], page_no)
                     text = client.transcribe_image(png, "image/png")
-                    text = (text or "").strip()
+                    text = clean_text(text or "")
                     if len(text) < 2:
                         raise GeminiError("متنی از این صفحه استخراج نشد.")
-                    self.db.update_page_text(source_id, page_no, text, "ok")
+                    quality = assess_text_quality(text)
+                    page_status = "ok" if quality["ok"] else "unclear"
+                    if page_status == "unclear":
+                        unclear_count += 1
+                    self.db.update_page_text(source_id, page_no, text, page_status, ocr_version=OCR_PIPELINE_VERSION)
                     succeeded += 1
                     send_event({
                         "type": "page_done", "index": index, "total": total,
-                        "page": page_no, "status": "ok", "chars": len(text),
+                        "page": page_no, "status": "ok", "page_status": page_status,
+                        "quality": quality, "chars": len(text),
                     })
                 except (GeminiError, ExtractionError, Exception) as exc:
                     msg = str(exc) or "خطا در خواندن این صفحه"
@@ -2646,7 +2710,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
             updated = self.db.refresh_source_stats(source_id)
             send_event({
                 "type": "done", "source": updated, "succeeded": succeeded,
-                "failed": len(errors), "errors": errors,
+                "unclear": unclear_count, "failed": len(errors), "errors": errors,
             })
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -2656,6 +2720,50 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 send_event({"type": "error", "error": f"خطای غیرمنتظره در OCR: {exc}"})
             except Exception:
                 pass
+
+    def _handle_ocr_page_result(self, source_id: int, page_no: int) -> None:
+        """Store one page's text produced by the local in-app (WebView2) OCR engine."""
+        body = self._read_json()
+        src = self.db.get_source(source_id)
+        if not src:
+            self._error(404, "منبع پیدا نشد.")
+            return
+        if src.get("kind") != "pdf":
+            raise ValueError("ذخیره نتیجه OCR فقط برای منابع PDF ممکن است.")
+        if page_no < 1 or page_no > int(src.get("pages_count") or 0):
+            raise ValueError("شماره صفحه نامعتبر است.")
+        text = clean_text(str(body.get("text") or ""))
+        try:
+            confidence = float(body.get("confidence") or 0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        quality = assess_text_quality(text)
+        if len(text) < 2:
+            status = "empty"
+            stored_text = ""
+            quality = {"ok": False, "score": 0.0, "reason": "empty"}
+        elif not quality["ok"]:
+            status = "unclear"
+            stored_text = text
+        elif confidence and confidence < 0.38:
+            status = "unclear"
+            stored_text = text
+            quality = {**quality, "ok": False, "reason": "low_confidence"}
+        else:
+            status = "ok"
+            stored_text = text
+        self.db.update_page_text(source_id, page_no, stored_text, status, ocr_version=OCR_PIPELINE_VERSION)
+        updated = self.db.refresh_source_stats(source_id)
+        self._json(200, {
+            "ok": True,
+            "page": {
+                "page": page_no,
+                "status": status,
+                "quality": quality,
+                "confidence": round(confidence, 4),
+            },
+            "source": updated,
+        })
 
     # ---------------- study generation ----------------
     def _handle_generate(self) -> None:

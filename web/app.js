@@ -141,6 +141,13 @@ const state = {
   examPlans: [],
   currentExamPlan: null,
   selectedSourceIds: new Set(),
+  ocrRuns: new Map(),
+  ocrQueue: [],
+  ocrActiveJob: null,
+  ocrAttempted: new Set(),
+  ocrQueuedIds: new Set(),
+  previewSource: null,
+  previewAfterOcr: 0,
   studioHistory: { summary: [], translation: [], study_guide: [], presentation: [], podcast: [] },
   studioHistoryCollapsed: { summary: true, translation: true, study_guide: true, presentation: true, podcast: true },
   updateInfo: null,
@@ -757,6 +764,11 @@ function switchView(view) {
     if (state.voiceChat && state.voiceChat.active && typeof closeVoiceChat === 'function') closeVoiceChat();
     closeStudioPanelsOnLeave();
     closeOutputGroupsOnLeave();
+    if (state.currentView === 'library') state.selectedSourceIds.clear();
+    if (state.currentView === 'cards') {
+      state.selectedCardGroups.clear();
+      state.expandedCardGroups.clear();
+    }
     playSound('nav');
   }
   state.currentView = view;
@@ -1970,7 +1982,7 @@ function applySettingsUI() {
   const outDir = $('#about-output-dir');
   if (outDir) outDir.textContent = s.output_dir || '—';
   const ver = $('#about-version');
-  if (ver) ver.textContent = s.version || '1.2.0';
+  if (ver) ver.textContent = s.version || '1.3.0';
   const sidebarVer = $('#sidebar-version');
   if (sidebarVer && s.version) sidebarVer.textContent = `LeCat v${s.version}`;
   const testBadge = $('#test-build-badge');
@@ -3927,10 +3939,66 @@ const VOICE_VAD = {
   maxThreshold: 0.055,
 };
 
+function hideVoicePermission() {
+  const box = $('#voice-permission');
+  if (box) box.hidden = true;
+  const stage = $('#voice-stage');
+  if (stage) stage.classList.remove('permission-open');
+}
+
+function showVoicePermission(message) {
+  const box = $('#voice-permission');
+  if (!box) return;
+  const text = $('#voice-permission-text');
+  if (text) {
+    text.textContent = message || 'برای صحبت با LeCat، اجازه دسترسی به میکروفون لازم است. اگر قبلاً اجازه ندادی، از اینجا دوباره درخواست کن یا در تنظیمات ویندوز، دسترسی میکروفون را برای LeCat فعال کن.';
+  }
+  box.hidden = false;
+  const stage = $('#voice-stage');
+  if (stage) stage.classList.add('permission-open');
+  const vc = ensureVoiceChat();
+  vc.permissionDenied = true;
+}
+
+function retryVoiceMic() {
+  const vc = ensureVoiceChat();
+  if (!vc.active) return;
+  hideVoicePermission();
+  vc.permissionDenied = false;
+  vc.muted = false;
+  vc.starting = false;
+  vc.turnActive = false;
+  vc.turnDone = true;
+  vc.turnSeq += 1;
+  cancelVoiceRestart();
+  stopVoiceCapture();
+  stopVoiceSpeech();
+  updateVoiceHeard('', false);
+  updateVoiceReply('', false);
+  cancelVoiceRestart();
+  setVoiceStatus('idle', 'آماده…', 'در حال درخواست دسترسی میکروفون…');
+  vc.restartTimer = setTimeout(() => {
+    vc.restartTimer = null;
+    if (!vc.active || vc.muted || vc.turnActive) return;
+    setVoiceStatus('listening', 'گوش می‌دهم…', 'هر وقت حرفت تمام شد، خودم جواب می‌دم.');
+    startVoiceListening();
+  }, 200);
+}
+
+async function openMicSettings() {
+  try {
+    await api('/api/system/open-mic-settings', { method: 'POST', body: {} });
+    toast('تنظیمات میکروفون ویندوز باز شد؛ دسترسی میکروفون را روشن کن و بعد «درخواست دوباره دسترسی» را بزن.', 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  }
+}
+
 function ensureVoiceChat() {
   if (!state.voiceChat) {
     state.voiceChat = {
       active: false,
+      permissionDenied: false,
       muted: false,
       status: 'idle',
       starting: false,
@@ -4113,6 +4181,7 @@ function syncVoiceMascot(statusName) {
 function setVoiceStatus(name, title, sub) {
   const vc = ensureVoiceChat();
   vc.status = name;
+  if (name !== 'error') hideVoicePermission();
   const orb = $('#voice-orb');
   const stateName = {
     listening: 'listening',
@@ -4433,17 +4502,29 @@ async function startBackendVoiceListening() {
     vc.starting = false;
     if (token !== vc.captureSeq || !vc.active) return;
     const name = err && err.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+      const isSecurity = name === 'SecurityError';
+      const msg = isSecurity
+        ? 'این محیط اجازه دسترسی به میکروفون را نمی‌دهد. اگر در مرورگر باز کرده‌ای، از آیکون میکروفون کنار آدرس صفحه اجازه بده یا LeCat را با پنجره دسکتاپ اجرا کن.'
+        : 'اجازه میکروفون داده نشد. روی «درخواست دوباره دسترسی» بزن؛ اگر پنجره اجازه ظاهر شد آن را تایید کن. اگر قبلاً رد کرده‌ای یا در ویندوز بسته است، از «تنظیمات میکروفون ویندوز» دسترسی میکروفون را برای برنامه‌های دسکتاپ و LeCat روشن کن.';
+      setVoiceStatus('error', 'دسترسی میکروفون فعال نیست', 'برای صحبت با LeCat اجازه میکروفون لازم است.');
+      showVoicePermission(msg);
+      return;
+    }
     let msg = 'میکروفون در دسترس نیست؛ اتصال میکروفون و دسترسی برنامه را بررسی کن.';
-    if (name === 'NotAllowedError' || name === 'SecurityError') {
-      msg = 'دسترسی میکروفون داده نشد؛ اجازه میکروفون را در تنظیمات ویندوز برای LeCat فعال کن.';
-    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    let title = 'میکروفون باز نشد';
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
       msg = 'میکروفونی پیدا نشد؛ یک میکروفون وصل کن و دوباره تلاش کن.';
+      title = 'میکروفونی پیدا نشد';
     } else if (name === 'NotReadableError') {
       msg = 'میکروفون توسط برنامه دیگری در حال استفاده است.';
+      title = 'میکروفون در دسترس نیست';
     }
-    setVoiceStatus('error', 'میکروفون باز نشد', msg);
+    hideVoicePermission();
+    setVoiceStatus('error', title, msg);
     return;
   }
+  hideVoicePermission();
   if (!vc.active || vc.muted || vc.turnActive || token !== vc.captureSeq) {
     vc.starting = false;
     try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
@@ -4689,6 +4770,7 @@ async function toggleVoiceMute() {
 function closeVoiceChat() {
   const vc = ensureVoiceChat();
   vc.active = false;
+  vc.permissionDenied = false;
   vc.muted = false;
   vc.turnActive = false;
   vc.turnDone = true;
@@ -4700,6 +4782,7 @@ function closeVoiceChat() {
   cancelVoiceRestart();
   stopVoiceCapture();
   stopVoiceSpeech();
+  hideVoicePermission();
   updateVoiceHeard('', false);
   updateVoiceReply('', false);
   updateVoiceCitations([]);
@@ -4739,6 +4822,8 @@ async function openVoiceChat() {
   // Stop any normal chat/TTS reading when entering voice chat.
   resetSpeakButtons();
   vc.active = true;
+  vc.permissionDenied = false;
+  hideVoicePermission();
   const chatView = $('#view-chat');
   if (chatView) chatView.classList.add('voice-chat-active');
   vc.muted = false;
@@ -4855,6 +4940,101 @@ async function loadSources() {
   refreshContentStudioSources();
   refreshStudyGuideSources();
   refreshNotebookSources();
+  resumeAutoOcr();
+}
+
+/* ===================== Automatic local OCR (Ketab OCR in WebView2) ===================== */
+function sourceNeedsOcrPages(src) {
+  return (src && src.unreadable_pages ? src.unreadable_pages : []).filter((p) => p && p.status === 'needs_ocr' && p.page);
+}
+
+function sourceUnclearPages(src) {
+  return (src && src.unreadable_pages ? src.unreadable_pages : []).filter((p) => p && p.status === 'unclear' && p.page);
+}
+
+function resumeAutoOcr() {
+  if (!window.LeCatOCR) return;
+  (state.sources || []).forEach((src) => enqueueAutoOcr(src));
+}
+
+function enqueueAutoOcr(src) {
+  if (!src || !window.LeCatOCR || src.kind !== 'pdf') return;
+  if (!sourceNeedsOcrPages(src).length) return;
+  if (state.ocrAttempted.has(src.id) || state.ocrQueuedIds.has(src.id)) return;
+  state.ocrQueuedIds.add(src.id);
+  state.ocrQueue.push({
+    sourceId: src.id,
+    title: src.title || 'منبع',
+    pages: sourceNeedsOcrPages(src).map((p) => p.page),
+  });
+  pumpOcrQueue();
+}
+
+async function pumpOcrQueue() {
+  if (state.ocrActiveJob) return;
+  const job = state.ocrQueue.shift();
+  if (!job) return;
+  state.ocrQueuedIds.delete(job.sourceId);
+  state.ocrActiveJob = job;
+  try {
+    await runAutoOcrJob(job);
+  } catch (err) {
+    console.warn('auto OCR queue error', err);
+  } finally {
+    state.ocrActiveJob = null;
+    if (state.ocrQueue.length) pumpOcrQueue();
+  }
+}
+
+async function runAutoOcrJob(job) {
+  state.ocrAttempted.add(job.sourceId);
+  const run = { running: true, total: job.pages.length, index: 0, page: job.pages[0], statusText: 'آماده‌سازی موتور OCR…', lastError: '' };
+  state.ocrRuns.set(job.sourceId, run);
+  window.LeCatOCR.onStatus = (text) => {
+    if (!run.running) return;
+    run.statusText = text || 'در حال OCR…';
+    renderSources();
+  };
+  renderSources();
+  let okCount = 0, unclearCount = 0;
+  for (let i = 0; i < job.pages.length; i += 1) {
+    if (!(state.sources || []).some((s) => s.id === job.sourceId)) break;
+    run.index = i;
+    run.page = job.pages[i];
+    run.statusText = 'در حال OCR…';
+    renderSources();
+    try {
+      const res = await fetch(`/api/sources/${job.sourceId}/ocr/pages/${run.page}/image`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`دریافت تصویر صفحه ناموفق بود (${res.status})`);
+      const blob = await res.blob();
+      const result = await window.LeCatOCR.recognize(blob);
+      const save = await api(`/api/sources/${job.sourceId}/pages/${run.page}/ocr`, {
+        method: 'POST',
+        body: { text: result.text, confidence: result.confidence, engine: 'ketab' },
+      });
+      if (save.source) {
+        const idx = state.sources.findIndex((s) => s.id === job.sourceId);
+        if (idx >= 0) state.sources[idx] = save.source;
+      }
+      const pageStatus = save.page && save.page.status;
+      if (pageStatus === 'ok') okCount += 1;
+      else if (pageStatus === 'unclear') unclearCount += 1;
+    } catch (err) {
+      run.lastError = (err && err.message) || 'خطای OCR محلی';
+      console.warn('auto OCR page failed', job.sourceId, run.page, err);
+    }
+  }
+  run.running = false;
+  state.ocrRuns.delete(job.sourceId);
+  window.LeCatOCR.onStatus = null;
+  renderSources();
+  await loadSources();
+  if (okCount || unclearCount) {
+    const extra = unclearCount ? `، ${faNum(unclearCount)} صفحه مشکوک یا ناخوانا` : '';
+    toast(`OCR خودکار «${job.title}»: ${faNum(okCount)} صفحه خوانده شد${extra}.`, unclearCount ? '' : 'ok');
+  } else if (run.lastError) {
+    toast(`OCR خودکار «${job.title}» ناموفق بود: ${run.lastError}`, 'err');
+  }
 }
 
 function updateSourceSelection() {
@@ -4888,24 +5068,32 @@ function renderSources() {
     card.className = `source-card${picked ? ' selected' : ''}`;
     card.dataset.id = src.id;
     const unreadable = (src.unreadable_pages || []).length;
-    const needsOcr = (src.unreadable_pages || []).some((p) => p.status === 'needs_ocr');
-    const warning = unreadable
-      ? `<div class="source-warning" title="صفحه/بخش‌های ${src.unreadable_pages.map((p) => p.page).join('، ')}">⚠ ${faNum(unreadable)} بخش ناخوانا</div>`
+    const unclearCount = (src.unreadable_pages || []).filter((p) => p.status === 'unclear').length;
+    const ocrRun = state.ocrRuns.get(src.id);
+    const extLabel = ((src.filename || '').split('.').pop() || '').trim().toUpperCase().slice(0, 5);
+    const badgeLabel = extLabel || KIND_LABELS[kind] || kind.toUpperCase();
+    const warning = unreadable && !(ocrRun && ocrRun.running)
+      ? `<span class="source-warning" title="صفحه/بخش‌های ${src.unreadable_pages.map((p) => p.page).join('، ')}">⚠ ${faNum(unreadable)} بخش ناخوانا${unclearCount ? ' یا مشکوک' : ''}</span>`
       : '';
+    const ocrProgress = ocrRun && ocrRun.running
+      ? `<span class="source-ocr-status"><span class="spinner"></span> ${escapeHtml(ocrRun.statusText || 'در حال OCR…')}${ocrRun.total ? ` — صفحه ${faNum(ocrRun.index + 1)} از ${faNum(ocrRun.total)}` : ''}</span>`
+      : '';
+    const chips = `${ocrProgress}${warning}`;
     card.innerHTML = `
-      <div class="source-top">
+      <div class="source-main">
         <input type="checkbox" class="source-check" data-source-select="${src.id}" ${picked ? 'checked' : ''} title="انتخاب منبع برای حذف دسته‌جمعی">
-        <div class="kind-badge ${escapeHtml(kind)}">${escapeHtml(KIND_LABELS[kind] || kind.toUpperCase())}</div>
-        <div style="min-width:0;flex:1">
-          <div class="source-title">${escapeHtml(src.title)}</div>
+        <div class="kind-badge ${escapeHtml(kind)}">${escapeHtml(badgeLabel)}</div>
+        <div class="source-info">
+          <div class="source-title" title="${escapeHtml(src.title)}">${escapeHtml(src.title)}</div>
           <div class="source-meta">${faNum(src.pages_count)} صفحه/بخش • ${faNum(src.ok_pages)} قابل خواندن • ${formatChars(src.chars)} کاراکتر</div>
         </div>
       </div>
-      ${warning}
-      <div class="source-actions">
-        <button class="btn btn-ghost" data-src-action="preview">متن</button>
-        ${needsOcr ? '<button class="btn btn-soft" data-src-action="ocr">OCR اسکن</button>' : ''}
-        <button class="btn btn-danger-soft" data-src-action="delete">حذف</button>
+      <div class="source-foot">
+        <div class="source-chips">${chips}</div>
+        <div class="source-actions">
+          <button class="btn btn-soft btn-sm source-preview-btn" data-src-action="preview" type="button">مشاهده متن</button>
+          <button class="source-del-btn" data-src-action="delete" type="button" title="حذف منبع" aria-label="حذف منبع"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button>
+        </div>
       </div>`;
     list.appendChild(card);
   });
@@ -4935,38 +5123,60 @@ async function handleSourceAction(action, id) {
     openSourcePreview(id);
     return;
   }
-  if (action === 'ocr') {
-    const needed = (src.unreadable_pages || []).filter((p) => p.status === 'needs_ocr');
-    if (!state.settings || !state.settings.has_key) {
-      toast('برای OCR ابتدا کلید Gemini را در تنظیمات وارد کن.', 'err');
-      openProviderSettings();
-      return;
-    }
-    const ok = await confirmDialog(
-      'OCR صفحات اسکن‌شده',
-      `تصویر ${faNum(needed.length)} صفحه از «${src.title}» به Gemini فرستاده می‌شود تا متنشان استخراج شود. ادامه می‌دهی؟`,
-      'شروع OCR'
-    );
-    if (!ok) return;
-    runOcr(src);
-    return;
-  }
   openGenerateModal(action, src);
 }
 
-async function runOcr(src) {
+async function startGeminiOcr(src, mode = 'suspect') {
+  if (!src) return;
+  if (!state.settings || !state.settings.has_gemini_key) {
+    toast('برای OCR با Gemini ابتدا کلید Gemini را در تنظیمات وارد کن.', 'err');
+    openProviderSettings();
+    return;
+  }
+  if (src.kind !== 'pdf') {
+    toast('OCR دوباره با Gemini فقط برای منابع PDF در دسترس است.', 'err');
+    return;
+  }
+  const suspect = (src.unreadable_pages || []).filter((p) => p.status === 'needs_ocr' || p.status === 'unclear');
+  state.previewAfterOcr = src.id;
+  if (mode === 'all') {
+    const total = Number(src.pages_count) || 0;
+    const ok = await confirmDialog(
+      'OCR همه صفحه‌ها با Gemini',
+      `تصویر ${faNum(total)} صفحه از «${src.title}» برای OCR دوباره به Gemini فرستاده می‌شود و متن فعلی همه صفحه‌ها جایگزین می‌شود. ادامه می‌دهی؟`,
+      'شروع OCR'
+    );
+    if (!ok) { state.previewAfterOcr = 0; return; }
+    runOcr(src, { scope: 'all' });
+    return;
+  }
+  if (!suspect.length) {
+    state.previewAfterOcr = 0;
+    toast('صفحه ناخوانا یا مشکوکی برای OCR با Gemini پیدا نشد.', 'ok');
+    return;
+  }
+  const ok = await confirmDialog(
+    'OCR صفحه‌های مشکوک با Gemini',
+    `تصویر ${faNum(suspect.length)} صفحه مشکوک یا ناخوانا از «${src.title}» به Gemini فرستاده می‌شود تا متنشان دقیق‌تر استخراج شود. ادامه می‌دهی؟`,
+    'شروع OCR'
+  );
+  if (!ok) { state.previewAfterOcr = 0; return; }
+  runOcr(src, { pages: suspect.map((p) => p.page) });
+}
+
+async function runOcr(src, opts = {}) {
   const bodyHtml = `
     <div class="ocr-box">
-      <p class="muted" style="margin:0 0 10px">در حال رونویسی صفحات اسکن‌شده «${escapeHtml(src.title)}» با Gemini…</p>
+      <p class="muted" style="margin:0 0 10px">در حال رونویسی صفحه‌های انتخاب‌شده «${escapeHtml(src.title)}» با Gemini…</p>
       <div class="ocr-status" id="ocr-status"><span class="loading-line"><span class="spinner"></span> در حال آماده‌سازی…</span></div>
       <div class="ocr-log" id="ocr-log"></div>
     </div>`;
-  const modal = openModal('OCR صفحات اسکن‌شده', bodyHtml, [], { wide: false });
+  const modal = openModal('OCR دوباره با Gemini', bodyHtml, [], { wide: false });
   const log = $('#ocr-log');
   const status = $('#ocr-status');
-  const appendLog = (text, ok) => {
+  const appendLog = (text, kind) => {
     const div = document.createElement('div');
-    div.className = `ocr-line ${ok ? 'ok' : 'err'}`;
+    div.className = `ocr-line ${kind === true || kind === 'ok' ? 'ok' : (kind === 'warn' ? 'warn' : 'err')}`;
     div.textContent = text;
     log.appendChild(div);
     log.scrollTop = log.scrollHeight;
@@ -4975,14 +5185,17 @@ async function runOcr(src) {
     const btn = document.createElement('button');
     btn.className = 'btn btn-ghost';
     btn.textContent = 'بستن';
-    btn.addEventListener('click', closeModal);
+    btn.addEventListener('click', () => { closeModal(); state.previewAfterOcr = 0; });
     modal.foot.appendChild(btn);
   };
   try {
+    const payload = {};
+    if (Array.isArray(opts.pages) && opts.pages.length) payload.pages = opts.pages;
+    if (opts.scope) payload.scope = opts.scope;
     const res = await fetch(`/api/sources/${src.id}/ocr`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+      body: JSON.stringify(payload),
     });
     if (!res.ok) {
       let errData = null;
@@ -5011,9 +5224,10 @@ async function runOcr(src) {
           status.innerHTML = `<span class="loading-line"><span class="spinner"></span> صفحه ${faNum(evt.index)} از ${faNum(evt.total)} — در حال رونویسی صفحه ${faNum(evt.page)}…</span>`;
         } else if (evt.type === 'page_done') {
           if (evt.status === 'ok') {
-            appendLog(`✓ صفحه ${faNum(evt.page)} خوانده شد (${formatChars(evt.chars)} کاراکتر)`, true);
+            const unclear = evt.page_status === 'unclear' || (evt.quality && evt.quality.ok === false);
+            appendLog(`✓ صفحه ${faNum(evt.page)} خوانده شد (${formatChars(evt.chars)} کاراکتر)${unclear ? ' — متن مشکوک یا ناخوانا به نظر می‌رسد' : ''}`, unclear ? 'warn' : 'ok');
           } else {
-            appendLog(`✕ صفحه ${faNum(evt.page)}: ${evt.error || 'خطا'}`, false);
+            appendLog(`✕ صفحه ${faNum(evt.page)}: ${evt.error || 'خطا'}`, 'err');
           }
         } else if (evt.type === 'done') {
           doneEvent = evt;
@@ -5024,19 +5238,23 @@ async function runOcr(src) {
     }
     if (!doneEvent) throw new Error('پردازش OCR ناتمام ماند.');
     status.innerHTML = doneEvent.succeeded > 0
-      ? `<strong style="color:var(--green)">✓ ${faNum(doneEvent.succeeded)} صفحه با موفقیت رونویسی شد.</strong>`
+      ? `<strong style="color:var(--green)">✓ ${faNum(doneEvent.succeeded)} صفحه با Gemini رونویسی شد${doneEvent.unclear ? ` (${faNum(doneEvent.unclear)} صفحه مشکوک)` : ''}.</strong>`
       : '<strong style="color:var(--red)">هیچ صفحه‌ای رونویسی نشد.</strong>';
     if (doneEvent.failed) {
-      appendLog(`${faNum(doneEvent.failed)} صفحه ناموفق بود.`, false);
+      appendLog(`${faNum(doneEvent.failed)} صفحه ناموفق بود.`, 'err');
     }
     addCloseButton();
     await loadSources();
     if (doneEvent.succeeded > 0) {
-      toast(`${faNum(doneEvent.succeeded)} صفحه اسکن‌شده به متن تبدیل شد.`, 'ok');
+      toast(`${faNum(doneEvent.succeeded)} صفحه با Gemini رونویسی شد${doneEvent.unclear ? `؛ ${faNum(doneEvent.unclear)} صفحه هنوز مشکوک است` : ''}.`, doneEvent.unclear ? '' : 'ok');
     }
+    const reopenId = state.previewAfterOcr;
+    state.previewAfterOcr = 0;
+    if (reopenId) setTimeout(() => openSourcePreview(reopenId), 50);
   } catch (err) {
     status.innerHTML = `<strong style="color:var(--red)">✕ ${escapeHtml(err.message)}</strong>`;
     addCloseButton();
+    state.previewAfterOcr = 0;
     if (err.message && err.message.includes('کلید')) openProviderSettings();
   }
 }
@@ -5048,20 +5266,53 @@ async function openSourcePreview(id) {
   try {
     const data = await api(`/api/sources/${id}`);
     const src = data.source;
+    state.previewSource = src;
+    const statusMap = { ok: 'قابل خواندن', needs_ocr: 'اسکن — OCR نشده', unclear: 'مشکوک / ناخوانا', empty: 'خالی', error: 'خطا' };
     const pages = (src.pages || []).map((p) => {
-      const statusLabel = p.status === 'ok' ? 'قابل خواندن' : (p.status === 'needs_ocr' ? 'نیاز به OCR' : (p.status === 'empty' ? 'خالی' : 'خطا'));
-      const text = p.text ? escapeHtml(p.text) : 'متنی از این بخش استخراج نشد.';
+      const statusLabel = statusMap[p.status] || 'خطا';
+      const rawText = p.text ? escapeHtml(p.text) : 'متنی از این بخش استخراج نشد.';
+      const unclearNote = p.status === 'unclear'
+        ? '<div class="page-quality-warn">⚠ متن استخراج‌شده این بخش نامعلوم، ناخوانا یا مشکوک به نظر می‌رسد؛ ممکن است درست خوانده نشده باشد.</div>'
+        : '';
+      const text = p.text ? `${unclearNote}${rawText}` : rawText;
       return `<details class="page-block">
         <summary><span>صفحه/بخش ${faNum(p.page)}</span><span class="page-status ${escapeHtml(p.status)}">${statusLabel}</span></summary>
         <div class="page-text">${text}</div>
       </details>`;
     }).join('');
-    const warn = (src.unreadable_pages || []).length
-      ? `<div class="notice" style="margin-bottom:12px">${faNum(src.unreadable_pages.length)} بخش قابل خواندن نبود (صفحات: ${src.unreadable_pages.map((p) => faNum(p.page)).join('، ')}). LeCat از محتوای این بخش‌ها حدس نمی‌زند.</div>`
-      : '';
+    const suspectPages = (src.pages || []).filter((p) => p.status === 'needs_ocr' || p.status === 'unclear');
+    const unreadableCount = (src.unreadable_pages || []).length;
+    const ocrRun = state.ocrRuns.get(src.id);
+    let warn = '';
+    if (ocrRun && ocrRun.running) {
+      warn += `<div class="notice" style="margin-bottom:12px"><span class="spinner"></span> OCR خودکار در حال انجام است — صفحه ${faNum(ocrRun.index + 1)} از ${faNum(ocrRun.total)}. بعد از پایان دوباره متن را ببین.</div>`;
+    } else if (unreadableCount) {
+      warn += `<div class="notice" style="margin-bottom:12px">${faNum(unreadableCount)} بخش ناخوانا یا مشکوک است (صفحات: ${src.unreadable_pages.map((p) => faNum(p.page)).join('، ')}). LeCat از محتوای ناخوانا حدس نمی‌زند.</div>`;
+    }
+    let geminiBox = '';
+    if (suspectPages.length) {
+      const nums = suspectPages.map((p) => faNum(p.page)).join('، ');
+      if (src.kind === 'pdf') {
+        if (state.settings && state.settings.has_gemini_key) {
+          geminiBox = `<div class="ocr-suggest" id="ocr-suggest">
+            <div class="ocr-suggest-text"><strong>پیشنهاد Gemini:</strong> متن ${faNum(suspectPages.length)} صفحه (${nums}) ناخوانا یا مشکوک است. اگر کیفیت متن را مناسب نمی‌بینی، می‌توانی همان صفحه‌ها را با Gemini دوباره OCR کنی.</div>
+            <div class="ocr-suggest-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-gemini-ocr="suspect" data-source-id="${src.id}">OCR صفحه‌های مشکوک با Gemini</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-gemini-ocr="all" data-source-id="${src.id}">OCR همه صفحه‌ها با Gemini</button>
+            </div>
+          </div>`;
+        } else {
+          geminiBox = `<div class="ocr-suggest" id="ocr-suggest">
+            <div class="ocr-suggest-text"><strong>متن مشکوک است:</strong> متن ${faNum(suspectPages.length)} صفحه (${nums}) نامعلوم یا ناخوانا به نظر می‌رسد. OCR محلی انجام شده؛ اگر کیفیت کافی نبود، می‌توانی کلید Gemini را در تنظیمات اضافه کنی تا OCR دقیق‌تر Gemini به‌عنوان پیشنهاد در همین بخش در دسترس باشد.</div>
+          </div>`;
+        }
+      } else {
+        geminiBox = `<div class="ocr-suggest"><div class="ocr-suggest-text"><strong>متن مشکوک است:</strong> متن ${faNum(suspectPages.length)} بخش نامعلوم یا ناخوانا به نظر می‌رسد؛ ممکن است استخراج درست نباشد.</div></div>`;
+      }
+    }
     const fullText = (src.pages || []).map((p) => p.text).filter(Boolean).join('\n\n');
     $('#modal-title').textContent = src.title;
-    $('#modal-body').innerHTML = `${warn}<div id="source-preview-speak" class="modal-speak-slot"></div><div class="page-preview">${pages}</div>`;
+    $('#modal-body').innerHTML = `${warn}${geminiBox}<div id="source-preview-speak" class="modal-speak-slot"></div><div class="page-preview">${pages}</div>`;
     if (fullText) {
       $('#source-preview-speak').appendChild(createSpeakButton(() => fullText, '🔊 خواندن متن منبع'));
       if (autoReadEnabled()) autoSpeakText(fullText, { requireAutoRead: true });
@@ -5749,7 +6000,12 @@ async function uploadFiles(fileList) {
         method: 'POST',
         body: { filename: file.name, content_base64: base64 },
       });
-      toast(`«${data.source.title}» اضافه شد (${faNum(data.source.ok_pages)} از ${faNum(data.source.pages_count)} بخش قابل خواندن).`, 'ok');
+      const pendingOcr = (data.source.unreadable_pages || []).filter((p) => p.status === 'needs_ocr').length;
+      if (pendingOcr) {
+        toast(`«${data.source.title}» اضافه شد؛ OCR خودکار ${faNum(pendingOcr)} صفحه اسکن‌شده آغاز شد.`, 'ok');
+      } else {
+        toast(`«${data.source.title}» اضافه شد (${faNum(data.source.ok_pages)} از ${faNum(data.source.pages_count)} بخش قابل خواندن).`, 'ok');
+      }
     } catch (err) {
       toast(`خطا در «${file.name}»: ${err.message}`, 'err');
     }
@@ -8068,6 +8324,14 @@ async function deleteExamPlan(id) {
 
 /* ===================== Welcome, name & daily greeting ===================== */
 const WHATS_NEW_NOTES = {
+  '1.3.0': [
+    'OCR خودکار و آفلاین جزوه‌های اسکن‌شده با مدل Ketab OCR؛ بدون نیاز به کلید و اینترنت',
+    'اعلام صفحات ناخوانا یا مشکوک و امکان OCR دوباره با Gemini به‌عنوان جایگزین',
+    'رفع پرش اسکرول توضیحات آپدیت هنگام دانلود',
+    'درخواست امن میکروفون در ویس چت و راهنمای فعال‌سازی دوباره دسترسی',
+    'رفع بریده‌شدن افکت‌های صوتی بالای گربه در ویس چت و حذف انتخاب منبع هنگام تغییر بخش',
+    'بخش کامل مجوزها و اعتبارها داخل برنامه',
+  ],
   '1.2.0': [
     'ویس چت آزمایشی با تشخیص گفتار آفلاین فارسی (Vosk) و پاسخ صوتی طبیعی',
     'نشانگرهای موس اختصاصی Kitty و KleinCat با پشتیبانی در منوهای کشویی',
@@ -8123,6 +8387,38 @@ function openWhatsNewModal(version) {
     wide: true,
     onClose: () => { setTimeout(() => maybeShowDailyGreeting(), 250); },
   });
+}
+
+function openLicensesModal() {
+  const body = `<div class="licenses-box" dir="rtl">
+    <p class="muted">فهرست کامل مجوزها و اعتبارهای نرم‌افزارها، مدل‌ها و فونت‌های استفاده‌شده در LeCat. متن کامل لایسنس هر پروژه در مخزن آن در دسترس است.</p>
+    <h4>خود برنامه و رابط کاربری</h4>
+    <ul class="licenses-list">
+      <li><strong>LeCat</strong> (کد برنامه) — مجوز MIT — سازنده: edi-cu</li>
+      <li><strong>فونت Vazirmatn</strong> — مجوز SIL Open Font License 1.1 (OFL) — صابر راستی‌کردار</li>
+      <li><strong>ONNX Runtime Web</strong> — مجوز MIT — Microsoft</li>
+      <li><strong>pywebview</strong> — مجوز BSD-3-Clause — Roman Matějka و همکاران؛ <strong>pythonnet</strong> — MIT؛ <strong>Microsoft Edge WebView2 SDK</strong> — لایسنس Microsoft</li>
+    </ul>
+    <h4>هوش مصنوعی محلی و صوتی</h4>
+    <ul class="licenses-list">
+      <li><strong>Ketab OCR</strong> (خواننده v10 و تشخیص‌دهنده خطوط) — مجوز Apache-2.0 — Nima Akbarzadeh / iw4p؛ مدل تشخیص خطوط بر پایه PaddleOCR PP-OCRv5 (Apache-2.0)</li>
+      <li><strong>مدل صدای آفلاین tiny-ava v2</strong> — مجوز مدل CC BY 4.0 — Mehdi Allahyari / OncillaAI (مدل همراه برنامه نیست و در صورت درخواست از تنظیمات دانلود می‌شود)</li>
+      <li><strong>Vosk</strong> — مجوز Apache-2.0 — Alpha Cephei؛ مدل فارسی vosk-model-small-fa-0.5 — Apache-2.0 (در صورت درخواست از تنظیمات دانلود می‌شود)</li>
+      <li><strong>edge-tts</strong> — مجوز LGPL-3.0 — rany2 و همکاران؛ صداهای Edge-TTS سرویس مایکروسافت هستند</li>
+    </ul>
+    <h4>پردازش فایل، خروجی و کتابخانه‌های جانبی</h4>
+    <ul class="licenses-list">
+      <li><strong>PyMuPDF (MuPDF)</strong> — مجوز AGPL-3.0 یا لایسنس تجاری Artifex — برای خواندن و رندر PDF</li>
+      <li><strong>pypdf</strong> — BSD-3-Clause (در صورت نبود PyMuPDF)</li>
+      <li><strong>python-docx</strong> — MIT؛ <strong>python-pptx</strong> — MIT</li>
+      <li><strong>genanki</strong> — MIT</li>
+      <li><strong>Pillow</strong> — MIT-CMU (HPND)</li>
+    </ul>
+    <h4>سرویس‌های آنلاین اختیاری</h4>
+    <p class="muted">گفتگو، خلاصه، فلش‌کارت، آزمون، پادکست و OCR جایگزین با Gemini (یا هر سرویس‌دهنده‌ای که خودت وصل می‌کنی) انجام می‌شود؛ این سرویس‌ها بخشی از LeCat نیستند و قوانین و شرایط خودشان را دارند.</p>
+    <p class="muted">متن مجوز فونت Vazirmatn در فایل <span class="ltr">web/assets/fonts/OFL.txt</span> و مجوز مدل‌های Ketab OCR در فایل <span class="ltr">web/ketab/LICENSE</span> همراه برنامه قرار دارد.</p>
+  </div>`;
+  openModal('مجوزها و اعتبارهای LeCat', body, [{ label: 'بستن', cls: 'btn-ghost', onClick: closeModal }], { wide: true });
 }
 
 function openWelcomeModal(kind) {
@@ -8223,15 +8519,32 @@ function stopUpdatePolling() {
 }
 
 function updateCurrentVersion() {
-  return (state.settings && state.settings.version) || '1.2.0';
+  return (state.settings && state.settings.version) || '1.3.0';
 }
 
 function renderUpdateAll() {
+  // Update polling re-renders these containers every 700 ms; keep the changelog
+  // scroll position so the user can read it while the download runs.
+  const scrollState = [];
+  ['#update-modal-body', '#settings-update-body'].forEach((sel) => {
+    const root = $(sel);
+    if (!root) return;
+    root.querySelectorAll('.update-notes').forEach((el, index) => {
+      scrollState.push({ sel, index, top: el.scrollTop, left: el.scrollLeft });
+    });
+  });
   const html = renderUpdateHTML();
   const modalBody = $('#update-modal-body');
   if (modalBody) modalBody.innerHTML = html;
   const settingsBody = $('#settings-update-body');
   if (settingsBody) settingsBody.innerHTML = html;
+  scrollState.forEach((item) => {
+    const root = $(item.sel);
+    if (!root) return;
+    const notes = root.querySelectorAll('.update-notes');
+    const el = notes[item.index];
+    if (el) { el.scrollTop = item.top; el.scrollLeft = item.left; }
+  });
 }
 
 function cleanReleaseNotes(raw) {
@@ -9234,6 +9547,23 @@ function bindEvents() {
     const updBtn = ev.target.closest('[data-upd-action]');
     if (updBtn) handleUpdateAction(updBtn.dataset.updAction);
   });
+
+  const voiceMicRetryBtn = $('#voice-mic-retry-btn');
+  if (voiceMicRetryBtn) voiceMicRetryBtn.addEventListener('click', retryVoiceMic);
+  const voiceMicSettingsBtn = $('#voice-mic-settings-btn');
+  if (voiceMicSettingsBtn) voiceMicSettingsBtn.addEventListener('click', openMicSettings);
+  const openLicensesBtn = $('#open-licenses-btn');
+  if (openLicensesBtn) openLicensesBtn.addEventListener('click', openLicensesModal);
+  const modalBodyForOcr = $('#modal-body');
+  if (modalBodyForOcr) {
+    modalBodyForOcr.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('[data-gemini-ocr]');
+      if (!btn) return;
+      const src = state.previewSource;
+      if (!src || String(src.id) !== String(btn.dataset.sourceId)) return;
+      startGeminiOcr(src, btn.dataset.geminiOcr || 'suspect');
+    });
+  }
 
   // Modal close
   $('#modal-close-btn').addEventListener('click', () => {

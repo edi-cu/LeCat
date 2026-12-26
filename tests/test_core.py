@@ -24,7 +24,7 @@ from pathlib import Path
 from backend.app import _auto_count, _suggest_model, make_server
 from backend.card_import import parse_cards_file
 from backend.config import app_root, load_config, mask_key, output_dir, save_config
-from backend.db import Database
+from backend.db import Database, OCR_PIPELINE_VERSION
 from backend.exporter import ExportError, export_cards, export_markdown, md_to_html_body
 from backend.extractor import extract_file
 from backend.gemini import GeminiClient, GeminiError, make_http_error
@@ -125,6 +125,35 @@ class ExtractorTests(TempDataMixin, unittest.TestCase):
         self.assertGreaterEqual(res["ok_pages"], 1)
         self.assertIn("متن آزمایشی", res["pages"][0]["text"])
 
+    def test_text_quality_assessment_flags_gibberish(self):
+        from backend.extractor import assess_text_quality
+
+        good = "فتوسنتز فرایندی است که گیاهان با استفاده از نور خورشید قند تولید می‌کنند."
+        self.assertTrue(assess_text_quality(good)["ok"])
+        self.assertFalse(assess_text_quality("")["ok"])
+        self.assertFalse(assess_text_quality("\ufffd\ufffd\ufffd ### @@@ !!! %%% ^^^ ***")["ok"])
+        garbage = "\ufb51\ufb52\ufb53\ufb54" * 12
+        self.assertFalse(assess_text_quality(garbage)["ok"])
+        self.assertEqual(assess_text_quality("ا" * 30 + " " + "ب" * 30 + " ت")["ok"], False)
+
+        # A file with unreadable text is marked unclear instead of silently accepted.
+        bad = Path(self._tmp.name) / "bad.txt"
+        bad.write_text("\ufffd\ufffd###@@@!!!$$$%%%", encoding="utf-8")
+        res = extract_file(bad)
+        self.assertEqual(res["ok_pages"], 0)
+        self.assertEqual(res["unreadable_pages"][0]["status"], "unclear")
+
+        # Garbage Latin OCR layers (e.g. scanned books with a bad embedded text layer)
+        # look letter-heavy but are full of punctuation noise and unpronounceable tokens.
+        garbage = (
+            "ottarb g p--1Fl\n"
+            "tu-tL* l;/s - ,r^Y; el.*l : Ol,ir;\n"
+            ".1lJ{C ,l-FQt cS.rb .-,fut' a*'9 ,FU\n"
+            "JIX/ .# Cf:+. : ot.l2iacrJ'o g egp\n"
+            "Oloooo o?Q!e_r o uli5c il|f..er+erreFu'*rr\n"
+        )
+        self.assertFalse(assess_text_quality(garbage)["ok"])
+
 
 class DatabaseTests(TempDataMixin, unittest.TestCase):
     def test_crud(self):
@@ -150,6 +179,58 @@ class DatabaseTests(TempDataMixin, unittest.TestCase):
         self.assertEqual(db.cards_stats()["total"], 0)
         db.delete_source(src["id"])
         self.assertEqual(db.list_sources(), [])
+
+    def test_old_ocr_empty_pages_are_requeued_once(self):
+        path = Path(self._tmp.name) / "migrate.db"
+        db = Database(path)
+        pdf_src = db.add_source(
+            {"title": "scan", "filename": "scan.pdf", "stored_path": "x", "kind": "pdf",
+             "pages_count": 1, "ok_pages": 0, "unreadable_pages": [{"page": 1, "status": "empty"}], "chars": 0},
+            [{"page": 1, "text": "", "status": "empty"}],
+        )
+        txt_src = db.add_source(
+            {"title": "blank", "filename": "blank.txt", "stored_path": "y", "kind": "text",
+             "pages_count": 1, "ok_pages": 0, "unreadable_pages": [{"page": 1, "status": "empty"}], "chars": 0},
+            [{"page": 1, "text": "", "status": "empty"}],
+        )
+        # Reopening the database migrates old empty PDF pages back to the OCR queue.
+        db2 = Database(path)
+        self.assertEqual(db2.get_pages(pdf_src["id"])[0]["status"], "needs_ocr")
+        migrated = next(s for s in db2.list_sources() if s["id"] == pdf_src["id"])
+        self.assertEqual(migrated["unreadable_pages"][0]["status"], "needs_ocr")
+        self.assertEqual(db2.get_pages(txt_src["id"])[0]["status"], "empty")
+        # Once processed by the current pipeline, an empty result is not retried.
+        db2.update_page_text(pdf_src["id"], 1, "", "empty", ocr_version=OCR_PIPELINE_VERSION)
+        db3 = Database(path)
+        self.assertEqual(db3.get_pages(pdf_src["id"])[0]["status"], "empty")
+
+    def test_old_garbage_pdf_pages_are_requeued(self):
+        import sqlite3
+        path = Path(self._tmp.name) / "garb.db"
+        db = Database(path)
+        good = "فتوسنتز فرایندی است که گیاهان با استفاده از نور خورشید قند تولید می‌کنند و اکسیژن آزاد می‌کنند."
+        garbage = (
+            "ottarb g p--1Fl\n"
+            "tu-tL* l;/s - ,r^Y; el.*l : Ol,ir;\n"
+            ".1lJ{C ,l-FQt cS.rb .-,fut' a*'9 ,FU\n"
+            "JIX/ .# Cf:+. : ot.l2iacrJ'o g egp\n"
+            "Oloooo o?Q!e_r o uli5c il|f..er+erreFu'*rr\n"
+        )
+        src = db.add_source(
+            {"title": "book", "filename": "book.pdf", "stored_path": "x", "kind": "pdf",
+             "pages_count": 2, "ok_pages": 2, "unreadable_pages": [], "chars": len(good) + len(garbage)},
+            [{"page": 1, "text": good, "status": "ok"}, {"page": 2, "text": garbage, "status": "ok"}],
+        )
+        conn = sqlite3.connect(path)
+        try:
+            conn.execute("PRAGMA user_version = 0")
+            conn.commit()
+        finally:
+            conn.close()
+        db2 = Database(path)
+        statuses = {p["page"]: p["status"] for p in db2.get_pages(src["id"])}
+        self.assertEqual(statuses, {1: "ok", 2: "needs_ocr"})
+        self.assertEqual(db2.list_sources()[0]["ok_pages"], 1)
 
 
 class ExporterTests(TempDataMixin, unittest.TestCase):
@@ -548,6 +629,63 @@ class ServerTests(TempDataMixin, unittest.TestCase):
         self.assertEqual(updated["unreadable_pages"], [])
         self.assertEqual(updated["chars"], len("hello") + len("متن استخراج شده"))
         self.assertIsNone(db.get_pages_needing_ocr(src["id"])[0] if db.get_pages_needing_ocr(src["id"]) else None)
+
+    def test_local_ocr_page_result_and_unclear_flag(self):
+        db = self.server.db
+        src = db.add_source(
+            {"title": "scan2", "filename": "scan2.pdf", "stored_path": "x", "kind": "pdf",
+             "pages_count": 3, "ok_pages": 1,
+             "unreadable_pages": [{"page": 2, "status": "needs_ocr"}, {"page": 3, "status": "needs_ocr"}],
+             "chars": 10},
+            [{"page": 1, "text": "متن معتبر صفحه اول", "status": "ok"},
+             {"page": 2, "text": "", "status": "needs_ocr"},
+             {"page": 3, "text": "", "status": "needs_ocr"}],
+        )
+        good_text = "فتوسنتز فرایندی است که گیاهان با استفاده از نور خورشید قند تولید می‌کنند."
+        status, data = self.request(f"/api/sources/{src['id']}/pages/2/ocr", "POST", {
+            "text": good_text, "confidence": 0.96, "engine": "ketab",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["page"]["status"], "ok")
+        self.assertEqual(data["source"]["ok_pages"], 2)
+
+        status, data = self.request(f"/api/sources/{src['id']}/pages/3/ocr", "POST", {
+            "text": "\ufffd\ufffd###@@@!!!", "confidence": 0.9,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["page"]["status"], "unclear")
+        self.assertEqual(data["source"]["ok_pages"], 2)
+        self.assertEqual(data["source"]["unreadable_pages"][0]["status"], "unclear")
+
+        status, data = self.request(f"/api/sources/{src['id']}/pages/3/ocr", "POST", {
+            "text": good_text, "confidence": 0.1,
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(data["page"]["status"], "unclear")
+
+        status, data = self.request(f"/api/sources/{src['id']}/pages/3/ocr", "POST", {"text": "", "confidence": 0.0})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["page"]["status"], "empty")
+
+        # Invalid page numbers and non-PDF sources are rejected with a clear error.
+        status, data = self.request(f"/api/sources/{src['id']}/pages/99/ocr", "POST", {"text": "x"})
+        self.assertEqual(status, 400)
+        status, data = self.request(f"/api/sources/{src['id']}/ocr/pages/1/image")
+        # The stored path is fake, so rendering fails as a client error, not a crash.
+        self.assertIn(status, (400, 404))
+        content = base64.b64encode("متن".encode("utf-8")).decode("ascii")
+        status, data = self.request("/api/sources/upload", "POST", {"filename": "a.txt", "content_base64": content})
+        sid = data["source"]["id"]
+        status, data = self.request(f"/api/sources/{sid}/pages/1/ocr", "POST", {"text": "x"})
+        self.assertEqual(status, 400)
+
+    def test_has_gemini_key_setting_for_ocr_suggestion(self):
+        status, data = self.request("/api/settings", "POST", {"api_key": "AIzaTestKey123456"})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["settings"]["has_gemini_key"])
+        status, data = self.request("/api/settings", "POST", {"clear_key": True})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["settings"]["has_gemini_key"])
 
     def test_cards_import_endpoint_dedupe(self):
         csv_data = "front,back,tags\nImportQ1,ImportA1,t\nImportQ2,ImportA2,\n".encode("utf-8")
@@ -3061,23 +3199,23 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
             self.assertEqual(res["latest_version"], "1.0.0")
 
             updater._github_get = lambda url, proxy="", timeout=12: {  # type: ignore[assignment]
-                "tag_name": "v1.3.0", "name": "LeCat 1.3.0", "body": "تغییرات جدید",
-                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.3.0",
+                "tag_name": "v1.3.1", "name": "LeCat 1.3.1", "body": "تغییرات جدید",
+                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.3.1",
                 "published_at": "2026-12-25T00:00:00Z",
                 "assets": [
                     {"id": 1, "name": "notes.txt", "size": 10, "browser_download_url": "https://github.com/x/notes.txt"},
-                    {"id": 2, "name": "LeCat-1.3.0-win64.zip", "size": 123456,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.0/LeCat-1.3.0-win64.zip",
+                    {"id": 2, "name": "LeCat-1.3.1-win64.zip", "size": 123456,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.1/LeCat-1.3.1-win64.zip",
                      "digest": "sha256:abc"},
-                    {"id": 3, "name": "LeCat-Setup-1.3.0.exe", "size": 654321,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.0/LeCat-Setup-1.3.0.exe",
+                    {"id": 3, "name": "LeCat-Setup-1.3.1.exe", "size": 654321,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.1/LeCat-Setup-1.3.1.exe",
                      "digest": "sha256:def"},
                 ],
             }
             res = updater.check_updates(force=True)
             self.assertTrue(res["update_available"])
-            self.assertEqual(res["latest_version"], "1.3.0")
-            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.3.0.exe")
+            self.assertEqual(res["latest_version"], "1.3.1")
+            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.3.1.exe")
             self.assertTrue(updater.is_newer("v1.2.0", "1.0.0"))
             self.assertFalse(updater.is_newer("v1.0.0", "1.0.0"))
 

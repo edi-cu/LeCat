@@ -11,10 +11,15 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .config import data_dir
+from .extractor import assess_text_quality
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+# Bumping this re-queues pages that an older local OCR pipeline left empty/failed.
+OCR_PIPELINE_VERSION = "ketab-v10-2"
 
 
 SCHEMA = """
@@ -36,6 +41,7 @@ CREATE TABLE IF NOT EXISTS source_pages (
     page INTEGER NOT NULL,
     text TEXT NOT NULL,
     status TEXT NOT NULL,
+    ocr_version TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (source_id, page),
     FOREIGN KEY (source_id) REFERENCES sources(id) ON DELETE CASCADE
 );
@@ -166,6 +172,52 @@ class Database:
                 conn.execute("ALTER TABLE wrong_questions ADD COLUMN answer_text TEXT NOT NULL DEFAULT ''")
             if "qtype" not in wq_cols:
                 conn.execute("ALTER TABLE wrong_questions ADD COLUMN qtype TEXT NOT NULL DEFAULT 'mcq'")
+            sp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(source_pages)").fetchall()}
+            if "ocr_version" not in sp_cols:
+                conn.execute("ALTER TABLE source_pages ADD COLUMN ocr_version TEXT NOT NULL DEFAULT ''")
+            # Pages that came out empty from an older local OCR build are retried once.
+            conn.execute(
+                """UPDATE source_pages SET status = 'needs_ocr'
+                   WHERE status = 'empty' AND ocr_version != ?
+                     AND source_id IN (SELECT id FROM sources WHERE kind = 'pdf')""",
+                (OCR_PIPELINE_VERSION,),
+            )
+            # One-time re-check of already accepted PDF text layers with the
+            # improved gibberish detector (e.g. scanned books with a garbage
+            # embedded OCR layer that older builds treated as readable).
+            try:
+                user_version = conn.execute("PRAGMA user_version").fetchone()[0]
+            except Exception:
+                user_version = 0
+            if user_version < 3:
+                old_pages = conn.execute(
+                    """SELECT p.source_id, p.page, p.text FROM source_pages p
+                       JOIN sources s ON s.id = p.source_id
+                       WHERE s.kind = 'pdf' AND p.status = 'ok'"""
+                ).fetchall()
+                for row in old_pages:
+                    if not assess_text_quality(row["text"] or "")["ok"]:
+                        conn.execute(
+                            "UPDATE source_pages SET status = 'needs_ocr' WHERE source_id = ? AND page = ?",
+                            (row["source_id"], row["page"]),
+                        )
+                conn.execute("PRAGMA user_version = 3")
+            pdf_ids = [r["id"] for r in conn.execute("SELECT id FROM sources WHERE kind = 'pdf'").fetchall()]
+            for sid in pdf_ids:
+                rows = conn.execute(
+                    "SELECT page, text, status FROM source_pages WHERE source_id = ? ORDER BY page", (sid,)
+                ).fetchall()
+                unreadable = [{"page": r["page"], "status": r["status"]} for r in rows if r["status"] != "ok"]
+                conn.execute(
+                    "UPDATE sources SET pages_count = ?, ok_pages = ?, unreadable_pages = ?, chars = ? WHERE id = ?",
+                    (
+                        len(rows),
+                        sum(1 for r in rows if r["status"] == "ok"),
+                        json.dumps(unreadable, ensure_ascii=False),
+                        sum(len(r["text"] or "") for r in rows),
+                        sid,
+                    ),
+                )
 
     @contextmanager
     def _connect(self):
@@ -271,12 +323,19 @@ class Database:
             ).fetchall()
             return [dict(r) for r in rows]
 
-    def update_page_text(self, source_id: int, page: int, text: str, status: str = "ok") -> None:
+    def update_page_text(self, source_id: int, page: int, text: str, status: str = "ok",
+                         ocr_version: str | None = None) -> None:
         with self._lock, self._connect() as conn:
-            conn.execute(
-                "UPDATE source_pages SET text = ?, status = ? WHERE source_id = ? AND page = ?",
-                (text, status, source_id, page),
-            )
+            if ocr_version is None:
+                conn.execute(
+                    "UPDATE source_pages SET text = ?, status = ? WHERE source_id = ? AND page = ?",
+                    (text, status, source_id, page),
+                )
+            else:
+                conn.execute(
+                    "UPDATE source_pages SET text = ?, status = ?, ocr_version = ? WHERE source_id = ? AND page = ?",
+                    (text, status, ocr_version, source_id, page),
+                )
 
     def refresh_source_stats(self, source_id: int) -> dict | None:
         with self._lock, self._connect() as conn:
