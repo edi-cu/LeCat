@@ -66,9 +66,9 @@ from .stt import (
     delete_local_model,
     local_model_status,
     release_local_model,
+    local_model_path,
     start_local_model_download,
     transcribe_audio,
-    transcribe_local_audio,
     warmup_local_model,
 )
 from .timeutil import IRAN_TZ, iran_day_iso, now_iran, today_iran, to_iran
@@ -87,8 +87,8 @@ from .tts import (
     synthesize_tts,
 )
 
-MAX_UPLOAD_BYTES = 60 * 1024 * 1024
-MAX_JSON_BYTES = 200 * 1024 * 1024
+MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+MAX_JSON_BYTES = 400 * 1024 * 1024
 SESSION_SUMMARY_SYSTEM = (
     "تو دستیار مطالعه LeCat هستی. گفتگوهای درسی بین کاربر و دستیار را به فارسی، کوتاه و منظم خلاصه کن. "
     "موضوع اصلی، نکات کلیدی و نتیجه‌گیری را در چند بند یا فهرست کوتاه بنویس. "
@@ -1274,6 +1274,13 @@ class LeCatHandler(BaseHTTPRequestHandler):
                 "local": local_model_status(),
             })
             return
+        if path == "/api/voice/stt/model":
+            model_file = local_model_path()
+            if model_file is None:
+                self._error(404, "مدل تشخیص گفتار آفلاین هنوز دانلود نشده است.")
+                return
+            self._send_bytes(200, model_file.read_bytes(), "application/octet-stream", {"Cache-Control": "no-cache"})
+            return
         if path == "/api/search":
             query = (query.get("q") or [""])[0]
             self._json(200, {"ok": True, **_search_everything(self.db, query)})
@@ -2136,7 +2143,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
             if not raw:
                 raise ValueError("فایل خالی است.")
             if len(raw) > MAX_UPLOAD_BYTES:
-                raise ValueError("حجم فایل بیشتر از ۶۰ مگابایت است.")
+                raise ValueError("حجم فایل بیشتر از ۲۰۰ مگابایت است.")
             stored_name = f"{uuid.uuid4().hex}{ext}"
             stored_path = data_dir() / "uploads" / stored_name
             stored_path.write_bytes(raw)
@@ -2313,7 +2320,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 raise ValueError("محتوای فایل قابل رمزگشایی نیست.") from exc
             if len(raw) > MAX_UPLOAD_BYTES:
-                raise ValueError("حجم فایل بیشتر از ۶۰ مگابایت است.")
+                raise ValueError("حجم فایل بیشتر از ۲۰۰ مگابایت است.")
             try:
                 items = parse_cards_file(filename, raw)
             except CardImportError as exc:
@@ -2529,6 +2536,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
             contents = [{"role": "user", "parts": [{"text": message}]}]
 
         system_prompt = prompts.INTERACTIVE_TEACHER_SYSTEM if bool(body.get("interactive")) else prompts.TUTOR_SYSTEM
+        system_prompt += "\n\n" + prompts.NO_SPONSOR_NOTE
         if bool(body.get("voice")):
             system_prompt += "\n\n" + prompts.VOICE_CHAT_NOTE
         user_name = str(cfg.get("user_name") or "").strip()
@@ -2606,7 +2614,7 @@ class LeCatHandler(BaseHTTPRequestHandler):
                         "audio/webm", "audio/ogg", "audio/flac"):
             mime = "audio/wav"
         language = str(body.get("language") or "fa").strip() or "fa"
-        text = transcribe_local_audio(raw)
+        text = transcribe_audio(raw, mime, load_config(), language)
         if not text:
             raise ValueError("چیزی شنیده نشد؛ لطفاً واضح‌تر و نزدیک‌تر به میکروفون صحبت کن.")
         self._json(200, {"ok": True, "text": text})
@@ -3143,6 +3151,6 @@ def make_server(host: str = "127.0.0.1", port: int = 0, web_dir: Path | None = N
         updater.cleanup_installed_update(retry_seconds=2.0)
     except Exception:
         pass
-    # The local Vosk model is loaded lazily on first voice transcription and
-    # released when voice chat closes, so idle RAM stays low.
+    # The TinyASR model is loaded lazily by the frontend worker and released
+    # when voice chat closes, so idle RAM stays low.
     return server

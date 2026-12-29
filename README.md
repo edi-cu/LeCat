@@ -8,11 +8,11 @@
 
 دستیار مطالعه‌ی فارسی، منبع‌محور و دسکتاپ — کتاب‌ها و جزوه‌هایت را به گفتگو، خلاصه، فلش‌کارت، آزمون، پادکست و ارائه تبدیل می‌کند.
 
-[![Version](https://img.shields.io/badge/version-1.3.1-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
+[![Version](https://img.shields.io/badge/version-1.3.2-f5b82e?style=for-the-badge)](https://github.com/edi-cu/LeCat/releases)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/edi-cu/LeCat/releases)
 [![Offline TTS](https://img.shields.io/badge/Offline_TTS-tiny--ava-35a06b?style=for-the-badge)](https://github.com/edi-cu/LeCat)
-[![License](https://img.shields.io/badge/License-MIT-1f1633?style=for-the-badge)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPL--3.0-1f1633?style=for-the-badge)](LICENSE)
 
 </div>
 
@@ -72,7 +72,7 @@
 </tr>
 <tr>
 <td align="right">🎙️ <strong>ویس چت آزمایشی</strong></td>
-<td align="right">مکالمه صوتی زنده با تشخیص گفتار آفلاین فارسی (Vosk)، پاسخ کوتاه و طبیعی، شخصیت متحرک LeCat، نمایش اختیاری متن گفتگو و قطع/روشن کردن میکروفون</td>
+<td align="right">مکالمه صوتی زنده با تشخیص گفتار آفلاین فارسی (TinyASR)، پاسخ کوتاه و طبیعی، شخصیت متحرک LeCat، نمایش اختیاری متن گفتگو و قطع/روشن کردن میکروفون</td>
 </tr>
 <tr>
 <td align="right">🐱 <strong>نشانگر موس اختصاصی</strong></td>
@@ -155,39 +155,65 @@ python build.py
 
 <div dir="rtl" align="right">
 
-خروجی در `dist/LeCat/` ساخته می‌شود.
+خروجی در <code dir="ltr">dist/LeCat/</code> ساخته می‌شود.
 
 ## 🗂️ ساختار پروژه
 
-</div>
+<table dir="rtl">
+<thead>
+<tr>
+<th align="right">مسیر</th>
+<th align="right">توضیح</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td align="right"><code dir="ltr">backend/</code></td>
+<td align="right">منطق برنامه، پایگاه‌داده، سرویس‌دهنده‌ها و خروجی‌ها</td>
+</tr>
+<tr>
+<td align="right"><code dir="ltr">web/</code></td>
+<td align="right">رابط کاربری HTML/CSS/JS، فونت‌ها و مدل‌ها</td>
+</tr>
+<tr>
+<td align="right"><code dir="ltr">assets/</code></td>
+<td align="right">لوگو و آیکون برنامه</td>
+</tr>
+<tr>
+<td align="right"><code dir="ltr">tests/</code></td>
+<td align="right">تست‌های خودکار</td>
+</tr>
+<tr>
+<td align="right"><code dir="ltr">run.py</code></td>
+<td align="right">اجرای برنامه</td>
+</tr>
+<tr>
+<td align="right"><code dir="ltr">build.py</code></td>
+<td align="right">ساخت فایل اجرایی</td>
+</tr>
+</tbody>
+</table>
 
-```text
-backend/      منطق برنامه، پایگاه‌داده، سرویس‌دهنده‌ها و خروجی‌ها
-web/          رابط کاربری HTML/CSS/JS، فونت‌ها و مدل‌ها
-assets/       لوگو و آیکون برنامه
-tests/        تست‌های خودکار
-run.py        اجرای برنامه
-build.py      ساخت فایل اجرایی
-```
+</div>
 
 <div dir="rtl" align="right">
 
 ## 🔐 حریم خصوصی و داده‌ها
 
-- منابع، فلش‌کارت‌ها، گفتگوها و تنظیمات در `%APPDATA%\LeCat` (یا مسیر دلخواه `LECAT_DATA_DIR`) ذخیره می‌شوند.
+- منابع، فلش‌کارت‌ها، گفتگوها و تنظیمات در <code dir="ltr">%APPDATA%\LeCat</code> (یا مسیر دلخواه <code dir="ltr">LECAT_DATA_DIR</code>) ذخیره می‌شوند.
 - کلیدهای سرویس‌ها فقط روی دستگاه خودت می‌مانند و در پشتیبان ZIP قرار نمی‌گیرند.
 - خروجی‌ها در پوشه‌ی خروجی و زیرپوشه‌ی هر بخش ذخیره می‌شوند.
-- برای استفاده از سرویس‌های آنلاین به اینترنت نیاز است؛ OCR جزوه‌های اسکن‌شده به‌صورت محلی و آفلاین در WebView2 انجام می‌شود و بدون اینترنت کار می‌کند. مدل آفلاین tiny-ava و مدل تشخیص گفتار فارسی Vosk اختیاری هستند و فقط با درخواست خودت دانلود می‌شوند. OCR دوباره با Gemini فقط وقتی و به‌صورتی که خودت از داخل منبع درخواست کنی اجرا می‌شود.
+- برای استفاده از سرویس‌های آنلاین به اینترنت نیاز است؛ OCR جزوه‌های اسکن‌شده به‌صورت محلی و آفلاین در WebView2 انجام می‌شود و بدون اینترنت کار می‌کند. مدل آفلاین tiny-ava و مدل تشخیص گفتار فارسی TinyASR اختیاری هستند و فقط با درخواست خودت دانلود می‌شوند. OCR دوباره با Gemini فقط وقتی و به‌صورتی که خودت از داخل منبع درخواست کنی اجرا می‌شود.
 
 ## 📄 لایسنس و اعتبارها
 
-- کد این پروژه تحت لایسنس **[MIT](LICENSE)** منتشر شده است.
+- کد این پروژه تحت لایسنس **[GPL-3.0](LICENSE)** منتشر شده است.
 - فونت **[Vazirmatn](https://github.com/rastikerdar/vazirmatn)** تحت لایسنس OFL.
 - مدل صوتی **[tiny-ava](https://github.com/mallahyari/tiny-ava)** ساخته‌ی Mehdi Allahyari / OncillaAI تحت لایسنس CC BY 4.0 (مدل همراه برنامه نیست و در صورت نیاز دانلود می‌شود).
-- موتور تشخیص گفتار آفلاین **[Vosk](https://alphacephei.com/vosk/)** و مدل فارسی `vosk-model-small-fa-0.5` تحت لایسنس Apache-2.0 (مدل همراه برنامه نیست و در صورت نیاز از تنظیمات دانلود می‌شود).
+- موتور تشخیص گفتار آفلاین **[TinyASR](https://github.com/dkaraush/tinyasr)** و مدل فارسی <code dir="ltr">fa.tzf</code> تحت لایسنس GPL-3.0 (مدل همراه برنامه نیست و در صورت نیاز از تنظیمات دانلود می‌شود).
 - موتور OCR محلی **[Ketab OCR](https://github.com/iw4p/ketab-ocr)** (خواننده v10 و تشخیص‌دهنده خطوط بر پایه PaddleOCR PP-OCRv5) تحت لایسنس Apache-2.0؛ مدل‌ها همراه برنامه قرار دارند.
 - موتور **[ONNX Runtime Web](https://onnxruntime.ai/)** تحت لایسنس MIT.
-- پردازش PDF با **PyMuPDF** (AGPL-3.0 یا لایسنس تجاری Artifex)؛ کتابخانه‌های جانبی دیگر (از جمله `edge-tts` تحت LGPL-3.0، `pywebview` تحت BSD-3-Clause، `python-docx` و `python-pptx` و `genanki` تحت MIT و `Pillow` تحت MIT-CMU) لایسنس خودشان را دارند. فهرست کامل مجوزها و اعتبارها داخل برنامه در بخش «درباره LeCat ← مجوزها و اعتبارها» هم دیده می‌شود.
+- پردازش PDF با **PyMuPDF** انجام می‌شود که لایسنس آن AGPL-3.0 یا لایسنس تجاری Artifex است. کتابخانه‌های جانبی دیگر لایسنس خودشان را دارند: <span dir="ltr">edge-tts (LGPL-3.0)</span>، <span dir="ltr">pywebview (BSD-3-Clause)</span>، <span dir="ltr">python-docx</span>، <span dir="ltr">python-pptx</span>، <span dir="ltr">genanki (MIT)</span> و <span dir="ltr">Pillow (MIT-CMU)</span>. فهرست کامل مجوزها و اعتبارها داخل برنامه در بخش «درباره LeCat ← مجوزها و اعتبارها» هم دیده می‌شود.
 
 <div dir="rtl" align="center">
 <picture>
@@ -214,5 +240,5 @@ build.py      ساخت فایل اجرایی
 ---
 
 <div align="center" dir="rtl">
-<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.3.1</sub>
+<sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.3.2</sub>
 </div>

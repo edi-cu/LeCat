@@ -12,11 +12,21 @@
   <g class="lc-cat">
     <path class="tail" fill="none" stroke="${K}" stroke-width="48" stroke-linecap="round"/>
     <path class="body" fill="${K}"/>
+    <g class="winter scarf" style="display:none">
+      <path fill="#d8343c" d="M216 632Q505 704 815 622L836 694Q505 784 212 704Z"/>
+      <path fill="none" stroke="#fff" stroke-width="12" stroke-dasharray="26 22" d="M218 668Q505 742 826 659"/>
+      <path fill="#b9252e" d="M286 694L370 712L350 822L268 804Z"/><path stroke="#fff" stroke-width="12" d="M276 772L356 790"/>
+    </g>
     <g class="lc-face">
       <clipPath id="lc-eye"><path class="white"/></clipPath><path class="sclera" fill="#fff"/>
       <g clip-path="url(#lc-eye)"><g class="pupil"><circle cx="365" cy="0" r="41" fill="${K}"/><circle cx="655" cy="0" r="41" fill="${K}"/></g></g>
       <path class="shut" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" d="M262 500Q336 526 410 500M590 500Q664 526 738 500"/>
       <g class="glasses" fill="none" stroke="#fff" stroke-width="23"><circle cx="335" cy="452" r="126.5"/><circle cx="665" cy="452" r="126.5"/><path d="M460 446Q500 428 540 446"/></g>
+      <g class="winter hat" style="display:none">
+        <path fill="#d8343c" d="M352 262C380 130 470 52 570 62C668 72 720 130 748 214L690 232C668 178 640 160 606 156C640 184 652 222 658 262Z"/>
+        <rect x="328" y="236" width="354" height="66" rx="33" fill="#fff" stroke="#d9dee8" stroke-width="5"/>
+        <g class="pom"><circle cx="724" cy="236" r="44" fill="#fff" stroke="#d9dee8" stroke-width="5"/></g>
+      </g>
     </g>
   </g>
   <g class="lc-hand">
@@ -123,6 +133,27 @@
         api.setLevel(Math.sqrt(sum / data.length) * 4); meterId = requestAnimationFrame(tick);
       })();
     }
+    // winter outfit follows the app's snow theme
+    const pom = q('pom'), outfit = svg.querySelectorAll('.winter');
+    const pomY = spring(60, 4);
+    let winter = false, forced = null;
+    function snowThemeOn() {
+      try {
+        const ctl = window.LeCatSnow || window.__ARC_SNOW__;
+        if (ctl && typeof ctl.isEnabled === 'function') return !!ctl.isEnabled();
+      } catch (e) { /* ignore */ }
+      try { return localStorage.getItem('lecat_snow_theme_v2') === '1'; } catch (e) { return false; }
+    }
+    function syncWinter() {
+      let on = forced;
+      if (on === null) on = snowThemeOn();
+      if (on !== winter) { winter = on; outfit.forEach((g) => { g.style.display = on ? '' : 'none'; }); }
+      if (!svg.isConnected) return;
+      if (winter) pom.setAttribute('transform', `translate(0 ${pomY.to(headY.x * 1.4 + Math.sin(t * 2) * 6, .03)})`);
+      requestAnimationFrame(syncWinter);
+    }
+    api.setWinter = (v) => { forced = v; };
+    requestAnimationFrame(syncWinter);
     return api;
   }
   window.LeCatVoice = { create };

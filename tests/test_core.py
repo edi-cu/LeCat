@@ -3199,23 +3199,23 @@ class PresentationAndUpdaterTests(TempDataMixin, unittest.TestCase):
             self.assertEqual(res["latest_version"], "1.0.0")
 
             updater._github_get = lambda url, proxy="", timeout=12: {  # type: ignore[assignment]
-                "tag_name": "v1.3.2", "name": "LeCat 1.3.2", "body": "تغییرات جدید",
-                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.3.2",
+                "tag_name": "v1.3.3", "name": "LeCat 1.3.3", "body": "تغییرات جدید",
+                "html_url": "https://github.com/edi-cu/LeCat/releases/tag/v1.3.3",
                 "published_at": "2026-12-25T00:00:00Z",
                 "assets": [
                     {"id": 1, "name": "notes.txt", "size": 10, "browser_download_url": "https://github.com/x/notes.txt"},
-                    {"id": 2, "name": "LeCat-1.3.2-win64.zip", "size": 123456,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.2/LeCat-1.3.2-win64.zip",
+                    {"id": 2, "name": "LeCat-1.3.3-win64.zip", "size": 123456,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.3/LeCat-1.3.3-win64.zip",
                      "digest": "sha256:abc"},
-                    {"id": 3, "name": "LeCat-Setup-1.3.2.exe", "size": 654321,
-                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.2/LeCat-Setup-1.3.2.exe",
+                    {"id": 3, "name": "LeCat-Setup-1.3.3.exe", "size": 654321,
+                     "browser_download_url": "https://github.com/edi-cu/LeCat/releases/download/v1.3.3/LeCat-Setup-1.3.3.exe",
                      "digest": "sha256:def"},
                 ],
             }
             res = updater.check_updates(force=True)
             self.assertTrue(res["update_available"])
-            self.assertEqual(res["latest_version"], "1.3.2")
-            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.3.2.exe")
+            self.assertEqual(res["latest_version"], "1.3.3")
+            self.assertEqual(res["recommended_asset"]["name"], "LeCat-Setup-1.3.3.exe")
             self.assertTrue(updater.is_newer("v1.2.0", "1.0.0"))
             self.assertFalse(updater.is_newer("v1.0.0", "1.0.0"))
 
@@ -3415,8 +3415,8 @@ class VoiceChatTests(TempDataMixin, unittest.TestCase):
         self.assertEqual(status, 400)
 
         calls = []
-        original = app_mod.transcribe_local_audio
-        app_mod.transcribe_local_audio = lambda raw: (
+        original = app_mod.transcribe_audio
+        app_mod.transcribe_audio = lambda raw, mime, cfg, language: (
             calls.append(len(raw)) or "سلام، این یک تست است."
         )
         try:
@@ -3434,7 +3434,7 @@ class VoiceChatTests(TempDataMixin, unittest.TestCase):
             })
             self.assertEqual(status, 400)
         finally:
-            app_mod.transcribe_local_audio = original
+            app_mod.transcribe_audio = original
 
     def test_stt_prefers_gemini_key_from_provider_keys(self):
         import backend.stt as stt
@@ -3528,9 +3528,18 @@ class VoiceChatTests(TempDataMixin, unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data.get("engine"), "local")
         self.assertFalse(data.get("local", {}).get("installed"))
+        legacy_dir = Path(self._tmp.name) / "stt_model" / "vosk-model-small-fa-0.5"
+        legacy_dir.mkdir(parents=True, exist_ok=True)
+        (legacy_dir / "final.mdl").write_bytes(b"old")
+        legacy_zip = Path(self._tmp.name) / "stt_model" / "vosk-model-small-fa-0.5.zip"
+        legacy_zip.write_bytes(b"zip")
+        status, data = self.request("/api/voice/stt/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(legacy_dir.exists())
+        self.assertFalse(legacy_zip.exists())
         status, data = self.request("/api/settings")
         self.assertEqual(data.get("settings", {}).get("voice_stt_engine"), "local")
-        fake_mdl = Path(self._tmp.name) / "stt_model" / stt_mod.VOSK_MODEL_NAME / "am" / "final.mdl"
+        fake_mdl = Path(self._tmp.name) / "stt_model" / stt_mod.TINYASR_MODEL_FOLDER / stt_mod.TINYASR_MODEL_NAME
         fake_mdl.parent.mkdir(parents=True, exist_ok=True)
         fake_mdl.write_bytes(b"fake")
         status, data = self.request("/api/voice/stt/status")

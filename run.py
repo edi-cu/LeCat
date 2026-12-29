@@ -22,6 +22,7 @@ if sys.stderr is None:
 
 from backend.app import make_server
 from backend.config import APP_DISPLAY_NAME, APP_NAME, APP_VERSION, app_root, data_dir, load_config, save_config
+from backend.stt import cleanup_legacy_vosk_models
 
 
 def _safe_print(text: str) -> None:
@@ -172,6 +173,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-window", action="store_true", help="فقط اجرای سرور بدون پنجره")
     parser.add_argument("--debug", action="store_true", help="نمایش لاگ درخواست‌ها")
     args = parser.parse_args(argv)
+
+    try:
+        cleanup_legacy_vosk_models()
+    except Exception:
+        pass
 
     web_dir = app_root() / "web"
     server = make_server(host=args.host, port=args.port, web_dir=web_dir, debug=args.debug)

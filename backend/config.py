@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "LeCat"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 # Release builds use the normal LeCat data folder shared across installed versions.
 IS_TEST_BUILD = False
 APP_DATA_NAME = f"{APP_NAME}-Test-{APP_VERSION}" if IS_TEST_BUILD else APP_NAME
@@ -77,7 +77,7 @@ DEFAULT_CURSOR_PACK = "kitty"
 
 
 def normalize_voice_stt_engine(value) -> str:
-    # Voice chat speech-to-text is always local/offline (Vosk Persian).
+    # Voice chat speech-to-text is always local/offline (TinyASR Persian).
     return "local"
 
 

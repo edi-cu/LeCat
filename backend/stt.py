@@ -1,23 +1,21 @@
 """Speech-to-text helpers for LeCat's voice chat mode.
 
-Online mode (default) uses the browser's Web Speech API on the frontend.
-Offline mode downloads the optional Vosk Persian small model into the user's
-data folder and transcribes WAV clips fully offline with no API key.
+Offline recognition runs in the frontend with the TinyASR WebAssembly engine
+(Persian model). This module downloads, reports and deletes that optional model
+in the user's data folder and keeps the online Gemini / Whisper fallback.
 """
 
 from __future__ import annotations
 
+import gzip
 import io
-import json
 import re
-import secrets
 import shutil
 import sys
 import threading
 import time
 import urllib.request
 import wave
-import zipfile
 from array import array
 from pathlib import Path
 
@@ -25,13 +23,11 @@ from .config import DEFAULT_MODEL, data_dir, normalize_provider
 from .gemini import GeminiClient, GeminiError
 from .providers import OpenAICompatClient
 
-VOSK_MODEL_NAME = "vosk-model-small-fa-0.5"
-VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-fa-0.5.zip"
-VOSK_MODEL_SIZE_HINT = 62153530
-
-_VOSK_MODEL = None
-_VOSK_FAILED = False
-_VOSK_LOCK = threading.Lock()
+TINYASR_MODEL_NAME = "fa.tzf"
+TINYASR_MODEL_FOLDER = "tinyasr"
+TINYASR_MODEL_URL = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/fa.tzf.gz"
+TINYASR_MODEL_SIZE_HINT = 35815700
+LEGACY_VOSK_PREFIX = "vosk-model"
 
 _DL_LOCK = threading.RLock()
 _DL_CANCEL = False
@@ -40,7 +36,7 @@ _DL: dict = {
     "state": "not_downloaded",
     "percent": 0.0,
     "downloaded_bytes": 0,
-    "total_bytes": VOSK_MODEL_SIZE_HINT,
+    "total_bytes": TINYASR_MODEL_SIZE_HINT,
     "speed_bps": 0.0,
     "current_file": "",
     "error": "",
@@ -64,93 +60,73 @@ def clean_transcript(text: str) -> str:
     return value
 
 
-# --------------------------- local Vosk model ---------------------------
+# --------------------------- local TinyASR model ---------------------------
 
 def stt_model_root() -> Path:
     return data_dir() / "stt_model"
 
 
-def local_model_dir() -> Path | None:
-    folder = stt_model_root() / VOSK_MODEL_NAME
+def cleanup_legacy_vosk_models() -> None:
+    """Remove Vosk model files left over from LeCat 1.3.1 and earlier."""
+    root = stt_model_root()
     try:
-        if (folder / "am" / "final.mdl").is_file():
+        entries = list(root.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.lower().startswith(LEGACY_VOSK_PREFIX):
+            continue
+        try:
+            if entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def local_model_dir() -> Path | None:
+    folder = stt_model_root() / TINYASR_MODEL_FOLDER
+    try:
+        if (folder / TINYASR_MODEL_NAME).is_file():
             return folder
     except OSError:
         return None
     return None
 
 
-def _get_vosk_model():
-    global _VOSK_MODEL, _VOSK_FAILED
-    if _VOSK_MODEL is not None:
-        return _VOSK_MODEL
-    if _VOSK_FAILED:
-        return None
-    with _VOSK_LOCK:
-        if _VOSK_MODEL is not None:
-            return _VOSK_MODEL
-        if _VOSK_FAILED:
-            return None
-        folder = local_model_dir()
-        if folder is None:
-            _VOSK_FAILED = True
-            return None
-        try:
-            from vosk import Model, SetLogLevel  # type: ignore
-
-            try:
-                SetLogLevel(-1)
-            except Exception:
-                pass
-            _VOSK_MODEL = Model(str(folder))
-            return _VOSK_MODEL
-        except Exception:
-            _VOSK_FAILED = True
-            return None
-
-
-def _reset_vosk_cache() -> None:
-    global _VOSK_MODEL, _VOSK_FAILED
-    with _VOSK_LOCK:
-        _VOSK_MODEL = None
-        _VOSK_FAILED = False
+def local_model_path() -> Path | None:
+    folder = local_model_dir()
+    return (folder / TINYASR_MODEL_NAME) if folder is not None else None
 
 
 def warmup_local_model() -> None:
-    """Load the local model in the background when it is already installed."""
-    try:
-        if local_model_dir() is not None:
-            _get_vosk_model()
-    except Exception:
-        pass
+    """The TinyASR model is loaded by the frontend worker, nothing to warm here."""
+    return
 
 
 def release_local_model() -> None:
-    """Unload the local Vosk model to free its RAM when voice chat closes."""
-    _reset_vosk_cache()
-    try:
-        import gc
-        gc.collect()
-    except Exception:
-        pass
+    """The frontend releases its worker; nothing to unload in Python."""
+    return
 
 
 def local_model_status() -> dict:
+    cleanup_legacy_vosk_models()
     installed = local_model_dir() is not None
     with _DL_LOCK:
         snapshot = dict(_DL)
     if installed:
         snapshot.update({
             "state": "ready", "installed": True, "percent": 100.0, "error": "",
-            "total_bytes": snapshot.get("total_bytes") or VOSK_MODEL_SIZE_HINT,
-            "downloaded_bytes": snapshot.get("downloaded_bytes") or VOSK_MODEL_SIZE_HINT,
+            "total_bytes": snapshot.get("total_bytes") or TINYASR_MODEL_SIZE_HINT,
+            "downloaded_bytes": snapshot.get("downloaded_bytes") or TINYASR_MODEL_SIZE_HINT,
         })
     else:
         snapshot["installed"] = False
         if snapshot.get("state") == "ready":
             snapshot["state"] = "not_downloaded"
-    snapshot["model"] = VOSK_MODEL_NAME
-    snapshot["size_hint"] = VOSK_MODEL_SIZE_HINT
+    snapshot["model"] = TINYASR_MODEL_NAME
+    snapshot["size_hint"] = TINYASR_MODEL_SIZE_HINT
     return snapshot
 
 
@@ -166,25 +142,26 @@ def _opener_for(proxy: str):
 def _download_worker(proxy: str) -> None:
     global _DL_CANCEL
     root = stt_model_root()
-    root.mkdir(parents=True, exist_ok=True)
-    zip_path = root / (VOSK_MODEL_NAME + ".zip")
-    part_path = root / (VOSK_MODEL_NAME + ".part")
-    extract_dir = root / ("_extract_" + secrets.token_hex(6))
+    final_dir = root / TINYASR_MODEL_FOLDER
+    final_dir.mkdir(parents=True, exist_ok=True)
+    final_path = final_dir / TINYASR_MODEL_NAME
+    part_path = final_dir / (TINYASR_MODEL_NAME + ".part")
+    gz_path = final_dir / (TINYASR_MODEL_NAME + ".gz.part")
     try:
         req = urllib.request.Request(
-            VOSK_MODEL_URL,
+            TINYASR_MODEL_URL,
             headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 LeCat"},
         )
         started = time.time()
         downloaded = 0
-        with _opener_for(proxy).open(req, timeout=120) as resp, open(part_path, "wb") as out:
+        with _opener_for(proxy).open(req, timeout=120) as resp, open(gz_path, "wb") as out:
             total = 0
             try:
                 total = int(resp.headers.get("Content-Length") or 0)
             except Exception:
                 total = 0
             if total <= 0:
-                total = VOSK_MODEL_SIZE_HINT
+                total = TINYASR_MODEL_SIZE_HINT
             with _DL_LOCK:
                 _DL.update({"total_bytes": total, "downloaded_bytes": 0, "percent": 0.0})
             while True:
@@ -199,39 +176,25 @@ def _download_worker(proxy: str) -> None:
                 with _DL_LOCK:
                     _DL.update({
                         "downloaded_bytes": downloaded,
-                        "percent": round(min(99.0, downloaded * 100.0 / max(1, total)), 1),
+                        "percent": round(min(96.0, downloaded * 96.0 / max(1, total)), 1),
                         "speed_bps": downloaded / elapsed,
                     })
         if _DL_CANCEL:
             raise _DownloadCancelled()
-        try:
-            part_path.replace(zip_path)
-        except OSError:
-            shutil.move(str(part_path), str(zip_path))
         with _DL_LOCK:
-            _DL.update({"percent": 99.5, "current_file": "استخراج مدل…"})
-        if extract_dir.exists():
-            shutil.rmtree(extract_dir, ignore_errors=True)
-        extract_dir.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(zip_path) as zf:
-            zf.extractall(extract_dir)
-        inner = extract_dir / VOSK_MODEL_NAME
-        if not (inner / "am" / "final.mdl").is_file():
-            found = None
-            for candidate in extract_dir.iterdir():
-                if candidate.is_dir() and (candidate / "am" / "final.mdl").is_file():
-                    found = candidate
-                    break
-            if found is None:
-                raise RuntimeError("ساختار فایل مدل آفلاین معتبر نیست.")
-            inner = found
-        final = root / VOSK_MODEL_NAME
-        if final.exists():
-            shutil.rmtree(final, ignore_errors=True)
-        shutil.move(str(inner), str(final))
-        _reset_vosk_cache()
+            _DL.update({"percent": 97.0, "current_file": "استخراج مدل…"})
+        with gzip.open(gz_path, "rb") as src, open(part_path, "wb") as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        if _DL_CANCEL:
+            raise _DownloadCancelled()
+        if part_path.stat().st_size < 30 * 1024 * 1024:
+            raise RuntimeError("ساختار فایل مدل آفلاین معتبر نیست.")
         try:
-            zip_path.unlink(missing_ok=True)
+            part_path.replace(final_path)
+        except OSError:
+            shutil.move(str(part_path), str(final_path))
+        try:
+            gz_path.unlink(missing_ok=True)
         except OSError:
             pass
         with _DL_LOCK:
@@ -245,27 +208,24 @@ def _download_worker(proxy: str) -> None:
                 "error": "",
             })
     except _DownloadCancelled:
-        try:
-            part_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for leftover in (part_path, gz_path):
+            try:
+                leftover.unlink(missing_ok=True)
+            except OSError:
+                pass
         with _DL_LOCK:
             _DL.update({"state": "not_downloaded", "percent": 0.0, "downloaded_bytes": 0,
                         "speed_bps": 0.0, "current_file": "", "error": ""})
     except Exception as exc:  # noqa: BLE001
-        try:
-            part_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        for leftover in (part_path, gz_path):
+            try:
+                leftover.unlink(missing_ok=True)
+            except OSError:
+                pass
         with _DL_LOCK:
             _DL.update({"state": "error", "error": str(exc) or "دانلود مدل آفلاین ناموفق بود.",
                         "speed_bps": 0.0, "current_file": ""})
     finally:
-        try:
-            if extract_dir.exists():
-                shutil.rmtree(extract_dir, ignore_errors=True)
-        except OSError:
-            pass
         _DL_CANCEL = False
 
 
@@ -279,7 +239,7 @@ def start_local_model_download(proxy: str = "") -> dict:
         _DL_CANCEL = False
         _DL.update({
             "state": "downloading", "percent": 0.0, "downloaded_bytes": 0,
-            "total_bytes": VOSK_MODEL_SIZE_HINT, "speed_bps": 0.0,
+            "total_bytes": TINYASR_MODEL_SIZE_HINT, "speed_bps": 0.0,
             "current_file": "", "error": "",
         })
         _DL_THREAD = threading.Thread(
@@ -305,19 +265,14 @@ def delete_local_model() -> dict:
     if thread is not None and thread.is_alive():
         thread.join(timeout=3)
     root = stt_model_root()
-    folder = root / VOSK_MODEL_NAME
+    folder = root / TINYASR_MODEL_FOLDER
     if folder.exists():
         shutil.rmtree(folder, ignore_errors=True)
-    for pattern in (VOSK_MODEL_NAME + ".zip", VOSK_MODEL_NAME + ".part"):
-        try:
-            (root / pattern).unlink(missing_ok=True)
-        except OSError:
-            pass
-    _reset_vosk_cache()
+    cleanup_legacy_vosk_models()
     with _DL_LOCK:
         _DL.update({
             "state": "not_downloaded", "percent": 0.0, "downloaded_bytes": 0,
-            "total_bytes": VOSK_MODEL_SIZE_HINT, "speed_bps": 0.0,
+            "total_bytes": TINYASR_MODEL_SIZE_HINT, "speed_bps": 0.0,
             "current_file": "", "error": "",
         })
     return local_model_status()
@@ -345,39 +300,6 @@ def _wav_pcm_mono(audio_bytes: bytes) -> tuple[bytes, int]:
     return samples.tobytes(), rate
 
 
-def transcribe_local_audio(audio_bytes: bytes) -> str:
-    """Transcribe a WAV clip with the downloaded Vosk Persian model."""
-    model = _get_vosk_model()
-    if model is None:
-        raise ValueError(
-            "مدل تشخیص گفتار آفلاین هنوز دانلود نشده است؛ از تنظیمات، بخش «مدیریت صداها»، مدل Vosk را دانلود کن."
-        )
-    if not audio_bytes:
-        raise ValueError("فایل صوتی خالی است.")
-    try:
-        pcm, rate = _wav_pcm_mono(audio_bytes)
-    except wave.Error as exc:
-        raise ValueError("فایل صوتی ضبط‌شده معتبر نیست.") from exc
-    from vosk import KaldiRecognizer  # type: ignore
-
-    recognizer = KaldiRecognizer(model, rate)
-    try:
-        recognizer.SetWords(False)
-    except Exception:
-        pass
-    chunk_size = 4000
-    for index in range(0, len(pcm), chunk_size):
-        recognizer.AcceptWaveform(pcm[index:index + chunk_size])
-    try:
-        final = json.loads(recognizer.FinalResult() or "{}")
-    except Exception:
-        final = {}
-    text = clean_transcript(final.get("text") or "")
-    if not text:
-        raise ValueError("چیزی شنیده نشد؛ لطفاً واضح‌تر و نزدیک‌تر به میکروفون صحبت کن.")
-    return text
-
-
 # --------------------------- remote fallback helpers ---------------------------
 
 def _gemini_key(cfg: dict, provider: str) -> str:
@@ -396,14 +318,6 @@ def transcribe_audio(audio_bytes: bytes, mime: str, cfg: dict | None = None,
     provider = normalize_provider(cfg.get("provider"))
     proxy = str(cfg.get("proxy") or "").strip()
     errors: list[Exception] = []
-
-    if local_model_dir() is not None:
-        try:
-            return transcribe_local_audio(audio_bytes)
-        except ValueError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            errors.append(exc)
 
     gemini_key = _gemini_key(cfg, provider)
     if gemini_key:

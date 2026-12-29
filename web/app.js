@@ -764,6 +764,9 @@ function switchView(view) {
     if (state.voiceChat && state.voiceChat.active && typeof closeVoiceChat === 'function') closeVoiceChat();
     closeStudioPanelsOnLeave();
     closeOutputGroupsOnLeave();
+    if (state.currentView === 'settings') {
+      $$('#view-settings details.advanced-box').forEach((el) => { el.open = false; })
+    }
     if (state.currentView === 'library') state.selectedSourceIds.clear();
     if (state.currentView === 'cards') {
       state.selectedCardGroups.clear();
@@ -778,6 +781,11 @@ function switchView(view) {
   }
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.view === view));
   $$('.view').forEach((sec) => sec.classList.toggle('active', sec.id === `view-${view}`));
+  const activeView = $(`#view-${view}`);
+  if (activeView) {
+    activeView.scrollTop = 0;
+    activeView.querySelectorAll('*').forEach((el) => { if (el.scrollTop) el.scrollTop = 0; });
+  }
   const meta = PAGE_META[view] || PAGE_META.chat;
   $('#page-title').textContent = meta[0];
   $('#page-subtitle').textContent = meta[1];
@@ -834,8 +842,13 @@ function updateThemeButton() {
   }
 }
 
+function snowController() {
+  return window.__ARC_SNOW__ || window.LeCatSnow || null;
+}
+
 function updateSnowButton() {
-  const on = !!(window.LeCatSnow && window.LeCatSnow.isEnabled());
+  const snow = snowController();
+  const on = !!(snow && snow.isEnabled());
   const btn = $('#snow-toggle-btn');
   if (!btn) return;
   btn.classList.toggle('active', on);
@@ -845,9 +858,10 @@ function updateSnowButton() {
 }
 
 async function toggleSnowTheme() {
-  if (!window.LeCatSnow) return;
-  const on = !window.LeCatSnow.isEnabled();
-  window.LeCatSnow.setEnabled(on, true);
+  const snow = snowController();
+  if (!snow) return;
+  const on = !snow.isEnabled();
+  snow.setEnabled(on, true);
   updateSnowButton();
   const btn = $('#snow-toggle-btn');
   if (btn) {
@@ -860,13 +874,12 @@ async function toggleSnowTheme() {
     const data = await api('/api/settings', { method: 'POST', body: { snow_theme_enabled: on } });
     if (data && data.settings) state.settings = data.settings;
   } catch (err) {
-    window.LeCatSnow.setEnabled(!on, true);
+    snow.setEnabled(!on, true);
     updateSnowButton();
     toast(err.message || 'ذخیره وضعیت تم زمستانی ناموفق بود.', 'err');
     return;
   }
   toast(on ? 'تم زمستانی روشن شد ❄️' : 'تم زمستانی خاموش شد.', on ? 'ok' : '');
-  if (on && typeof window.LeCatSnow.showHint === 'function') window.LeCatSnow.showHint();
 }
 
 function setTheme(theme, persist = true) {
@@ -1937,7 +1950,8 @@ function applySettingsUI() {
   }
   const cursorPackSelect = $('#cursor-pack-select');
   if (cursorPackSelect) cursorPackSelect.value = serverCursorPack;
-  if (window.LeCatSnow) window.LeCatSnow.setEnabled(s.snow_theme_enabled !== false, false);
+  const snowCtl = snowController();
+  if (snowCtl) snowCtl.setEnabled(s.snow_theme_enabled !== false, false);
   updateSnowButton();
   const reminderEnabled = $('#reminder-enabled');
   if (reminderEnabled) reminderEnabled.checked = !!s.reminder_enabled;
@@ -1982,7 +1996,7 @@ function applySettingsUI() {
   const outDir = $('#about-output-dir');
   if (outDir) outDir.textContent = s.output_dir || '—';
   const ver = $('#about-version');
-  if (ver) ver.textContent = s.version || '1.3.1';
+  if (ver) ver.textContent = s.version || '1.3.2';
   const sidebarVer = $('#sidebar-version');
   if (sidebarVer && s.version) sidebarVer.textContent = `LeCat v${s.version}`;
   const testBadge = $('#test-build-badge');
@@ -3163,7 +3177,7 @@ async function deleteTinyAvaModel() {
   }
 }
 
-/* ---------- voice chat STT (offline Vosk Persian) ---------- */
+/* ---------- voice chat STT (offline TinyASR Persian) ---------- */
 async function loadVoiceSttStatus(force = false) {
   try {
     const data = await api('/api/voice/stt/status');
@@ -3202,15 +3216,15 @@ function renderVoiceSttSettings() {
   if (statusEl) {
     statusEl.textContent = installed
       ? 'نصب شده و آماده'
-      : (downloading ? 'در حال دانلود مدل…' : 'نصب نشده — حدود ۶۰ مگابایت');
+      : (downloading ? 'در حال دانلود مدل…' : 'نصب نشده — حدود ۳۶ مگابایت');
     statusEl.classList.toggle('ready', installed);
   }
   if (dlBtn) {
     dlBtn.hidden = installed || downloading;
     dlBtn.disabled = false;
     dlBtn.textContent = error
-      ? 'تلاش دوباره برای دانلود (حدود ۶۰ مگابایت)'
-      : 'دانلود مدل آفلاین (حدود ۶۰ مگابایت)';
+      ? 'تلاش دوباره برای دانلود (حدود ۳۶ مگابایت)'
+      : 'دانلود مدل آفلاین (حدود ۳۶ مگابایت)';
   }
   if (cancelBtn) cancelBtn.hidden = !downloading;
   if (deleteBtn) deleteBtn.hidden = !installed;
@@ -3256,7 +3270,7 @@ function startVoiceSttPolling() {
       if (local.installed && !wasInstalled) {
         stopVoiceSttPolling();
         await loadVoiceSttStatus(true);
-        toast('مدل تشخیص گفتار آفلاین (Vosk) نصب شد. حالا حالت آفلاین آماده است.', 'ok');
+        toast('مدل تشخیص گفتار آفلاین (TinyASR) نصب شد. حالا حالت آفلاین آماده است.', 'ok');
         return;
       }
       if (local.state !== 'downloading') {
@@ -3302,7 +3316,7 @@ async function cancelVoiceSttDownload() {
 async function deleteVoiceSttModel() {
   const ok = await confirmDialog(
     'حذف مدل تشخیص گفتار آفلاین',
-    'مدل آفلاین Vosk (حدود ۱۳۸ مگابایت روی دیسک) از این دستگاه حذف شود؟',
+    'مدل آفلاین TinyASR (حدود ۴۰ مگابایت روی دیسک) از این دستگاه حذف شود؟',
     'حذف کن'
   );
   if (!ok) return;
@@ -3931,12 +3945,12 @@ async function sendMessage(textFromInput, opts = {}) {
 
 /* ===================== Voice Chat (1.2.0 experimental) ===================== */
 const VOICE_VAD = {
-  silenceMs: 900,
+  silenceMs: 1800,
   minVoiceMs: 220,
-  maxUtterMs: 16000,
+  maxUtterMs: 30000,
   prerollSec: 0.32,
-  minThreshold: 0.018,
-  maxThreshold: 0.055,
+  minThreshold: 0.010,
+  maxThreshold: 0.035,
 };
 
 function hideVoicePermission() {
@@ -4481,7 +4495,7 @@ async function startBackendVoiceListening() {
       if (local.state === 'downloading') {
         setVoiceStatus('error', 'مدل آفلاین در حال دانلود است', 'در تنظیمات، بخش «مدیریت صداها»، پیشرفت دانلود را ببین و بعد از پایان دوباره تلاش کن.');
       } else {
-        setVoiceStatus('error', 'مدل آفلاین آماده نیست', 'در تنظیمات، بخش «مدیریت صداها»، مدل تشخیص گفتار آفلاین (Vosk) را دانلود کن.');
+        setVoiceStatus('error', 'مدل آفلاین آماده نیست', 'در تنظیمات، بخش «مدیریت صداها»، مدل تشخیص گفتار آفلاین (TinyASR) را دانلود کن.');
       }
       return;
     }
@@ -4491,6 +4505,7 @@ async function startBackendVoiceListening() {
     return;
   }
   vc.starting = true;
+  if (window.LeCatTinyASR) window.LeCatTinyASR.prepare();
   const token = ++vc.captureSeq;
   setVoiceStatus('listening', 'گوش می‌دهم…', 'هر وقت حرفت تمام شد، خودم جواب می‌دم.');
   let stream;
@@ -4578,10 +4593,10 @@ async function startBackendVoiceListening() {
     for (let i = 0; i < frame.length; i += 1) sum += frame[i] * frame[i];
     const rms = Math.sqrt(sum / frame.length);
     if (calibrating < 8) {
-      noiseFloor = noiseFloor * 0.7 + rms * 0.3;
+      if (rms < 0.04) noiseFloor = Math.min(0.03, noiseFloor * 0.7 + rms * 0.3);
       calibrating += 1;
     }
-    const threshold = Math.min(VOICE_VAD.maxThreshold, Math.max(VOICE_VAD.minThreshold, noiseFloor * 3 + 0.006));
+    const threshold = Math.min(VOICE_VAD.maxThreshold, Math.max(VOICE_VAD.minThreshold, noiseFloor * 2.5 + 0.004));
     const isVoice = rms > threshold;
     if (!started) {
       ring.push(frame);
@@ -4631,17 +4646,12 @@ async function finishVoiceUtterance(cap, frames, sampleRate) {
     if (vc.active && !vc.muted && !vc.turnActive) startVoiceListening();
     return;
   }
-  const wavBlob = float32ToWavBlob(samples, sampleRate);
   updateVoiceHeard('🎙️ دارم حرفت را به متن تبدیل می‌کنم…', true);
   setVoiceStatus('thinking', 'دارم حرفت را می‌فهمم…', 'چند لحظه صبر کن.');
   try {
-    const b64 = await voiceBlobToBase64(wavBlob);
-    const data = await api('/api/voice/transcribe', {
-      method: 'POST',
-      body: { audio_base64: b64, mime: 'audio/wav', language: 'fa' },
-    });
+    if (!window.LeCatTinyASR) throw new Error('موتور تشخیص گفتار آفلاین در دسترس نیست؛ صفحه را دوباره باز کن.');
+    const text = String(await window.LeCatTinyASR.transcribe(samples, sampleRate) || '').trim();
     if (!vc.active) return;
-    const text = String(data.text || '').trim();
     if (!text) {
       updateVoiceHeard('', false);
       setVoiceStatus('listening', 'گوش می‌دهم…', 'چیزی نشنیدم؛ دوباره و واضح‌تر بگو.');
@@ -4791,8 +4801,9 @@ function closeVoiceChat() {
     try { vc.mascot.destroy(); } catch (e) { /* ignore */ }
     vc.mascot = null;
   }
-  // Free the local Vosk model from RAM when leaving voice chat.
+  // Free the offline speech engine from RAM when leaving voice chat.
   try {
+    if (window.LeCatTinyASR) window.LeCatTinyASR.release();
     api('/api/voice/stt/release', { method: 'POST', body: {} }).catch(() => {});
   } catch (e) { /* ignore */ }
   const stage = $('#voice-stage');
@@ -5315,7 +5326,6 @@ async function openSourcePreview(id) {
     $('#modal-body').innerHTML = `${warn}${geminiBox}<div id="source-preview-speak" class="modal-speak-slot"></div><div class="page-preview">${pages}</div>`;
     if (fullText) {
       $('#source-preview-speak').appendChild(createSpeakButton(() => fullText, '🔊 خواندن متن منبع'));
-      if (autoReadEnabled()) autoSpeakText(fullText, { requireAutoRead: true });
     }
   } catch (err) {
     $('#modal-title').textContent = 'خطا';
@@ -5992,8 +6002,8 @@ async function uploadFiles(fileList) {
     const file = files[index];
     btn.innerHTML = `<span class="spinner"></span> در حال پردازش ${faNum(index + 1)} از ${faNum(files.length)}…`;
     try {
-      if (file.size > 60 * 1024 * 1024) {
-        throw new Error('حجم فایل بیشتر از ۶۰ مگابایت است.');
+      if (file.size > 200 * 1024 * 1024) {
+        throw new Error('حجم فایل بیشتر از ۲۰۰ مگابایت است.');
       }
       const base64 = await fileToBase64(file);
       const data = await api('/api/sources/upload', {
@@ -6301,7 +6311,7 @@ async function importCardsFile(file) {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner"></span> در حال ورود…';
   try {
-    if (file.size > 60 * 1024 * 1024) throw new Error('حجم فایل بیشتر از ۶۰ مگابایت است.');
+    if (file.size > 200 * 1024 * 1024) throw new Error('حجم فایل بیشتر از ۲۰۰ مگابایت است.');
     const base64 = await fileToBase64(file);
     const data = await api('/api/cards/import', {
       method: 'POST',
@@ -8324,6 +8334,21 @@ async function deleteExamPlan(id) {
 
 /* ===================== Welcome, name & daily greeting ===================== */
 const WHATS_NEW_NOTES = {
+  '1.3.2': [
+    'ظاهر جدید Arc Obsidian Black با شیشه‌ی مات، برف معلق و آدم‌برفی در همه‌ی بخش‌ها',
+    'تم روشن هم با همان ظاهر شیشه‌ای و طلایی هماهنگ شد',
+    'جمع شدن تدریجی برف با گذر زمان و انیمیشن‌های روان‌تر بخش‌ها',
+    'آدم‌برفی کوچک ثابت روی کادر پیام با چشم‌هایی که دنبال موس می‌گردند',
+    'خراب شدن آدم‌برفی‌ها با برخورد موس و جمع کردن گلوله‌ی برفی با نگه داشتن کلیک چپ',
+    'خاموش کردن تم زمستانی همه‌ی برف‌ها و آدم‌برفی را پنهان می‌کند',
+    'گربه‌ی وسط صفحه در حالت زمستانی لباس و کلاه زمستانی می‌پوشد',
+    'رفع باگ‌های برف و آدم‌برفی و مرتب شدن ظاهر دکمه‌ها، فیلدها و منوها',
+    'افزایش حجم مجاز آپلود منبع به ۲۰۰ مگابایت',
+    'باز کردن پیش‌نمایش منبع دیگر متن را خودکار نمی‌خواند',
+    'نادیده گرفتن محتوای تبلیغاتی و اسپانسری در پاسخ‌های گفتگو',
+    'تشخیص گفتار آفلاین ویس چت با موتور دقیق‌تر TinyASR و مدل فارسی سبک‌تر (مدل قدیمی Vosk خودکار پاک می‌شود)',
+    'مجوز پروژه به GPL-3.0 به‌روز شد',
+  ],
   '1.3.1': [
     'رفع نمایش دوباره پنجره تغییرات نسخه هنگام باز کردن نسخه قبلی بعد از انتشار آپدیت',
   ],
@@ -8397,7 +8422,7 @@ function openLicensesModal() {
     <p class="muted">فهرست کامل مجوزها و اعتبارهای نرم‌افزارها، مدل‌ها و فونت‌های استفاده‌شده در LeCat. متن کامل لایسنس هر پروژه در مخزن آن در دسترس است.</p>
     <h4>خود برنامه و رابط کاربری</h4>
     <ul class="licenses-list">
-      <li><strong>LeCat</strong> (کد برنامه) — مجوز MIT — سازنده: edi-cu</li>
+      <li><strong>LeCat</strong> (کد برنامه) — مجوز GPL-3.0 — سازنده: edi-cu</li>
       <li><strong>فونت Vazirmatn</strong> — مجوز SIL Open Font License 1.1 (OFL) — صابر راستی‌کردار</li>
       <li><strong>ONNX Runtime Web</strong> — مجوز MIT — Microsoft</li>
       <li><strong>pywebview</strong> — مجوز BSD-3-Clause — Roman Matějka و همکاران؛ <strong>pythonnet</strong> — MIT؛ <strong>Microsoft Edge WebView2 SDK</strong> — لایسنس Microsoft</li>
@@ -8406,7 +8431,7 @@ function openLicensesModal() {
     <ul class="licenses-list">
       <li><strong>Ketab OCR</strong> (خواننده v10 و تشخیص‌دهنده خطوط) — مجوز Apache-2.0 — Nima Akbarzadeh / iw4p؛ مدل تشخیص خطوط بر پایه PaddleOCR PP-OCRv5 (Apache-2.0)</li>
       <li><strong>مدل صدای آفلاین tiny-ava v2</strong> — مجوز مدل CC BY 4.0 — Mehdi Allahyari / OncillaAI (مدل همراه برنامه نیست و در صورت درخواست از تنظیمات دانلود می‌شود)</li>
-      <li><strong>Vosk</strong> — مجوز Apache-2.0 — Alpha Cephei؛ مدل فارسی vosk-model-small-fa-0.5 — Apache-2.0 (در صورت درخواست از تنظیمات دانلود می‌شود)</li>
+      <li><strong>TinyASR</strong> — مجوز GPL-3.0 — dkaraush / Telegram Messenger؛ مدل فارسی fa.tzf — GPL-3.0 (در صورت درخواست از تنظیمات دانلود می‌شود)</li>
       <li><strong>edge-tts</strong> — مجوز LGPL-3.0 — rany2 و همکاران؛ صداهای Edge-TTS سرویس مایکروسافت هستند</li>
     </ul>
     <h4>پردازش فایل، خروجی و کتابخانه‌های جانبی</h4>
@@ -8536,7 +8561,7 @@ function compareVersions(a, b) {
 }
 
 function updateCurrentVersion() {
-  return (state.settings && state.settings.version) || '1.3.1';
+  return (state.settings && state.settings.version) || '1.3.2';
 }
 
 function renderUpdateAll() {

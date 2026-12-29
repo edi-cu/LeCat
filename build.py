@@ -37,7 +37,6 @@ def main() -> int:
         "--hidden-import", "backend.exporter",
         "--hidden-import", "backend.tinyava",
         "--collect-all", "edge_tts",
-        "--collect-all", "vosk",
         str(ROOT / "run.py"),
     ]
     print("Running:", " ".join(args))

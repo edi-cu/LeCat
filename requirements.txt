@@ -15,7 +15,6 @@ Pillow>=10.0
 edge-tts>=7.0
 
 # Offline Persian speech-to-text (the Persian model is downloaded on demand)
-vosk>=0.3.45
 
 # Packaging into a standalone executable (optional)
 # pyinstaller>=6.0

@@ -1,0 +1,273 @@
+/* ============================================================================
+   LeCat v1.3.2 — Arc Obsidian Black additive layer
+   Loaded right AFTER theme-arc-black.css (which stays 100% UNTOUCHED).
+   Adds the snug bubble/field shapes, the full-capsule polish and the snow canvases.
+   The snow itself (floating flakes + bottom accumulation + snowballs + snowmen) is
+   drawn by arc-black-snow.js on the three canvases below.
+   ============================================================================ */
+
+/* ---------- sleek, snug message bubbles (shapes from Mobin's liquid-glass reference) ---------- */
+html .msg { max-width: min(620px, 80%); }
+html .msg-content { min-width: 0; }
+html .msg-user .msg-bubble,
+html .msg-assistant .msg-bubble {
+  border-radius: 22px;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+html .msg-user .msg-bubble {
+  padding: 10px 16px;
+  border: 1px solid rgba(255, 215, 150, 0.30);
+  box-shadow: 0 10px 26px rgba(255, 150, 70, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+html .msg-assistant .msg-bubble {
+  padding: 12px 17px 11px 17px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+/* tight, calm typography inside the snug cards (keeps the bubble compact, never boxy) */
+html .msg-bubble { line-height: 1.8; }
+html .msg-bubble p { margin: 0.35em 0; }
+html .msg-bubble ol,
+html .msg-bubble ul { margin: 0.3em 0; }
+html .msg-bubble ol li { margin: 0.14em 0; }
+html .msg-assistant .msg-bubble blockquote { margin: 0.5em 0 0.45em; padding: 8px 13px; }
+html .msg-assistant .msg-bubble .speak-btn { margin-top: 8px; }
+html .msg-assistant .msg-bubble .msg-citations { margin-top: 9px; padding-top: 8px; }
+
+/* ---------- sleek full-pill composer field (hairline border, calm neutral focus) ---------- */
+html .composer {
+  border-radius: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(14, 14, 18, 0.58);
+  padding: 8px 10px;
+}
+html .composer textarea { background: transparent; }
+html .composer:focus-within {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- snow canvases: floating flakes + interactive snow play layer ---------- */
+html #arc-snow-canvas,
+html #arc-snow-near,
+html #arc-snow-play {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: block;
+}
+html #arc-snow-canvas { z-index: 2; }
+html #arc-snow-near { z-index: 4; }
+html #arc-snow-play { z-index: 5; }
+
+/* ---------- ❄ toggle (html.arc-snow-off hides every snow layer) ---------- */
+html.arc-snow-off #arc-snow-canvas,
+html.arc-snow-off #arc-snow-near,
+html.arc-snow-off #arc-snow-play {
+  display: none !important;
+}
+html.arc-snow-off body::before,
+html.arc-snow-off body::after {
+  display: none !important;
+}
+
+/* ============================================================================
+   FULL-CAPSULE POLISH — every single-line control shares the same 999px pill
+   silhouette (sidebar tabs, buttons, inputs, selects, pills, chips, menu rows).
+   The obsidian glass, the golden top-right glow and every colour stay exactly
+   as theme-arc-black.css defines them — only the corner radius is unified.
+   ============================================================================ */
+
+/* ---- sidebar tabs: active + hover become clean glass capsules (no side stripe) ---- */
+html .nav-item {
+  border-radius: 999px;
+  padding: 11px 18px 11px 15px;
+}
+html .nav-item:hover { border-radius: 999px; }
+html .nav-item.active { border-radius: 999px; }
+/* the old vertical gold stripe fought the rounded capsule look — retired */
+html .nav-item.active::before {
+  content: none;
+  display: none;
+}
+
+/* ---- buttons, tabs, pills, chips, menu rows: full capsule ---- */
+html .btn,
+html .btn-sm,
+html .btn-primary,
+html .btn-soft,
+html .btn-ghost,
+html .btn-danger-soft,
+html .source-actions .btn,
+html .source-del-btn,
+html .folder-root-btn,
+html .subtab,
+html .provider-tab,
+html .chip,
+html .pill,
+html .source-chip,
+html .suggestion,
+html .view-tab,
+html .speak-btn,
+html .citation-chip,
+html .attached-chip {
+  border-radius: 999px;
+}
+/* single-line inputs + selects are capsules; multi-line textareas stay soft-rounded cards */
+html input.input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]),
+html select.select,
+html .select {
+  border-radius: 999px;
+}
+/* option rows, info rows, weekly bars and the output file groups are capsules too */
+html .check-row,
+html .info-list li,
+html .output-file-row,
+html .output-group,
+html .week-bar-wrap,
+html .week-bar { border-radius: 999px; }
+/* icon-only buttons become perfect circles; tab groups and the select popup stay rounded pills */
+html .icon-btn { border-radius: 50%; }
+html .subtabs,
+html .provider-tabs { border-radius: 999px; }
+html .lc-select-menu { border-radius: 12px; padding: 4px; gap: 1px; font-size: 0.74rem; line-height: 1.5; }
+html .lc-select-option { border-radius: 8px; padding: 5px 10px; border: 0; font-size: 0.74rem; line-height: 1.5; }
+html .lc-select-menu .lc-select-option:hover, html .lc-select-menu .lc-select-option.active { background: rgba(255, 255, 255, 0.07); border-color: transparent; }
+html .lc-select-menu .lc-select-option.selected { background: rgba(255, 209, 102, 0.14); color: #ffd77a; font-weight: 700; }
+html .lc-select-check { font-size: 0.72rem; }
+
+/* ============================================================================
+   LIGHT VARIANT overrides
+   ============================================================================ */
+html:not([data-theme="dark"]) .msg-user .msg-bubble {
+  border: 1px solid rgba(230, 170, 60, 0.5);
+  box-shadow: 0 10px 26px rgba(255, 150, 70, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+html:not([data-theme="dark"]) .msg-assistant .msg-bubble {
+  border: 1px solid rgba(60, 45, 20, 0.10);
+  box-shadow: 0 14px 34px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .composer {
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  background: rgba(255, 255, 255, 0.72);
+}
+html:not([data-theme="dark"]) .composer:focus-within {
+  border-color: rgba(60, 45, 20, 0.22);
+  box-shadow: 0 14px 36px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) #arc-snow-canvas,
+html:not([data-theme="dark"]) #arc-snow-near {
+  filter: drop-shadow(0 1px 1.5px rgba(90, 120, 160, 0.30));
+}
+html:not([data-theme="dark"]) .lc-select-menu .lc-select-option:hover,
+html:not([data-theme="dark"]) .lc-select-menu .lc-select-option.active { background: rgba(60, 45, 20, 0.06); border-color: transparent; }
+html:not([data-theme="dark"]) .lc-select-menu .lc-select-option.selected { background: rgba(245, 184, 46, 0.16); color: #6b4a00; }
+
+/* ============================================================================
+   FIXED SNOWMAN — a little snowman always stands on the composer's top edge.
+   ============================================================================ */
+html .composer { position: relative; }
+html .arc-snow-layer { position: absolute; pointer-events: none; }
+html .arc-snowman {
+  width: 92px; height: 73px; bottom: calc(100% - 6px);
+  transform: translateX(50%);
+  z-index: 2;
+  filter: drop-shadow(0 6px 10px rgba(8, 17, 31, 0.28));
+}
+html .arc-snowman svg { width: 100%; height: 100%; display: block; overflow: visible; stroke: none; stroke-width: 0; }
+html.arc-snow-off .arc-snow-layer { display: none !important; }
+
+/* ============================================================================
+   FROSTED GLASS BOXES — every card/panel in the other sections gets the same
+   frosted glass as the chat composer.
+   ============================================================================ */
+html {
+  --arc-glass-bg: rgba(255, 255, 255, 0.10);
+  --arc-glass-border: rgba(255, 255, 255, 0.13);
+  --arc-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html:not([data-theme="dark"]) {
+  --arc-glass-bg: rgba(255, 255, 255, 0.72);
+  --arc-glass-border: rgba(60, 45, 20, 0.12);
+  --arc-glass-shadow: 0 14px 36px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html .panel,
+html .stat-card,
+html .dash-card,
+html .dropzone,
+html[data-theme="dark"] .dropzone,
+html .source-card,
+html .card-group,
+html .card-row,
+html .card-group .card-row,
+html .history-row,
+html .format-card,
+html .quiz-option,
+html .note-row,
+html .wrong-item,
+html .quiz-history-row,
+html .output-file-row,
+html .exam-plan-row,
+html .exam-day-card,
+html .plan-today,
+html .plan-day,
+html .info-list li,
+html .data-stats,
+html .storage-box,
+html .advanced-box,
+html .tts-offline-box,
+html .gamma-key-box,
+html .output-dir-box {
+  background: var(--arc-glass-bg);
+  border: 1px solid var(--arc-glass-border);
+  box-shadow: var(--arc-glass-shadow);
+}
+
+/* the tinted cards keep their colour as a matte, matched to their own border colour */
+html[data-theme="dark"] .stat-card.accent-yellow,
+html[data-theme="dark"] .dash-card.gold { background: rgba(255, 209, 102, 0.11); }
+html[data-theme="dark"] .stat-card.accent-green,
+html[data-theme="dark"] .dash-card.green { background: rgba(100, 217, 152, 0.11); }
+html[data-theme="dark"] .dash-card.pink { background: rgba(255, 143, 163, 0.11); }
+
+/* buttons and chips wear the same matte as the boxes in the dark theme */
+html[data-theme="dark"] .chip-btn,
+html[data-theme="dark"] .btn-ghost,
+html[data-theme="dark"] .btn-soft,
+html[data-theme="dark"] .source-actions .btn,
+html[data-theme="dark"] .source-del-btn,
+html[data-theme="dark"] .folder-root-btn {
+  background: var(--arc-glass-bg);
+}
+html[data-theme="dark"] .chip-btn:hover,
+html[data-theme="dark"] .btn-ghost:hover:not(:disabled),
+html[data-theme="dark"] .btn-soft:hover:not(:disabled),
+html[data-theme="dark"] .source-actions .btn:hover,
+html[data-theme="dark"] .source-del-btn:hover,
+html[data-theme="dark"] .folder-root-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+/* every field is a capsule (single-line inputs, selects and the short textareas); the note editor stays a rounded box */
+html textarea.input:not(.notebook-content) { border-radius: 999px; padding: 12px 20px; }
+
+/* scrolled views dissolve at the top edge instead of cutting the border into a hairline */
+html .view.is-scrolled {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+}
+
+/* notifications wear the same capsule frosted glass as the fields and menus */
+html .toast {
+  background: var(--arc-glass-bg);
+  border: 1px solid var(--arc-glass-border);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 10px 20px;
+  box-shadow: var(--arc-glass-shadow);
+  font-size: 0.79rem;
+  line-height: 1.75;
+}
+html .toast.ok { border-color: rgba(100, 217, 152, 0.5); }
+html .toast.err { border-color: rgba(255, 139, 134, 0.5); }

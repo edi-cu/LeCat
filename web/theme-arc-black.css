@@ -1,0 +1,907 @@
+/* ============================================================================
+   LeCat v1.3.1 — Real Theme 3 (Black): «شیشهٔ سیاه و طلایی» / Arc-style Frosted Glass — Obsidian Black
+   Standalone add-on stylesheet. Load AFTER /styles.css with <html data-theme="dark">.
+   Deep obsidian-black / graphite-velvet gradient canvas + a refined warm amber glow in the
+   top corner + CSS-only snow + floating frosted glass panels with airy rounded gaps.
+   Pure CSS only — no DOM changes, no images.
+   ============================================================================ */
+
+/* ---------- tokens ---------- */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a0a0d;
+  --bg-soft: #141418;
+  --surface: rgba(16, 16, 20, 0.58);
+  --surface-2: rgba(255, 255, 255, 0.07);
+  --ink: #f4f5f7;
+  --ink-soft: #dfe2e8;
+  --muted: #a9afbb;
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --accent: #ffd166;
+  --accent-deep: #ffcf5c;
+  --accent-soft: rgba(255, 209, 102, 0.16);
+  --pink: #ff8fa3;
+  --pink-soft: rgba(255, 143, 163, 0.16);
+  --green: #64d998;
+  --green-soft: rgba(100, 217, 152, 0.16);
+  --red: #ff8b86;
+  --red-soft: rgba(255, 139, 134, 0.16);
+  --sidebar: rgba(16, 16, 20, 0.58);
+  --sidebar-2: rgba(255, 255, 255, 0.07);
+  --sidebar-ink: #f4f5f7;
+  --sidebar-muted: #a9afbb;
+  --radius: 24px;
+  --radius-sm: 16px;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  --shadow-soft: 0 8px 22px rgba(0, 0, 0, 0.3);
+  --logo-bg: #ffffff;
+  --logo-border: transparent;
+}
+
+/* ---------- living canvas: obsidian black → graphite velvet with warm amber corner glow ---------- */
+html body {
+  background:
+    radial-gradient(120% 100% at 50% 38%, transparent 56%, rgba(0, 0, 0, 0.5) 100%),
+    radial-gradient(30% 26% at 93% -2%, rgba(255, 196, 120, 0.30) 0%, rgba(255, 168, 96, 0.06) 46%, transparent 72%),
+    radial-gradient(52% 46% at 90% -4%, rgba(255, 168, 96, 0.19) 0%, rgba(255, 150, 80, 0.06) 40%, transparent 72%),
+    radial-gradient(40% 30% at 66% 6%, rgba(255, 176, 104, 0.10) 0%, transparent 70%),
+    radial-gradient(42% 46% at 4% 104%, rgba(170, 184, 205, 0.12) 0%, transparent 70%),
+    radial-gradient(58% 46% at 34% 50%, rgba(88, 92, 104, 0.20) 0%, transparent 74%),
+    radial-gradient(50% 40% at 50% 82%, rgba(150, 126, 96, 0.07) 0%, transparent 70%),
+    linear-gradient(155deg, #060608 0%, #0a0a0d 28%, #0d0d11 54%, #101014 78%, #121216 100%);
+  background-attachment: fixed;
+}
+
+/* ---------- CSS-only snow (two tiled layers drifting at different speeds) ---------- */
+html body::before,
+html body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-repeat: repeat;
+}
+html body::before { z-index: 0; }   /* tiny far flakes — drift behind the frosted glass */
+html body::after  { z-index: 3; }   /* soft near flakes — drift in front of the whole window */
+html body::before {
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.85) 0 1.4px, transparent 2.1px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.58) 0 1px, transparent 1.6px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.40) 0 0.8px, transparent 1.3px);
+  background-size: 190px 230px, 125px 155px, 82px 100px;
+  background-position: 0 0, 40px 30px, 15px 70px;
+  opacity: 0.88;
+  animation: lcArcSnowFar 36s linear infinite;
+}
+html body::after {
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.92) 0 2.3px, transparent 3px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.68) 0 1.8px, transparent 2.5px);
+  background-size: 420px 480px, 330px 390px;
+  background-position: 80px 0, 220px 160px;
+  opacity: 0.68;
+  filter: blur(0.3px);
+  animation: lcArcSnowNear 58s linear infinite;
+}
+@keyframes lcArcSnowFar {
+  from { background-position: 0 0, 40px 30px, 15px 70px; }
+  to { background-position: 190px 230px, -85px 185px, 97px 170px; }
+}
+@keyframes lcArcSnowNear {
+  from { background-position: 80px 0, 220px 160px; }
+  to { background-position: 500px 480px, -110px 550px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body::before,
+  html body::after { animation: none; }
+}
+
+html .app-shell {
+  position: relative;
+  z-index: 1;
+  padding: 16px;
+  gap: 16px;
+  background: transparent;
+}
+
+/* ---------- sidebar: floating obsidian frosted glass panel ---------- */
+html .sidebar {
+  width: 258px;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(255, 196, 130, 0.08) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 110px),
+    rgba(16, 16, 20, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 24px;
+  padding: 18px 13px 13px;
+  gap: 20px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+html .brand { padding: 0 5px; gap: 12px; }
+html .brand-logo {
+  background: var(--logo-bg);
+  border: 0;
+  border-radius: 16px;
+  padding: 4px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+html .brand-text strong {
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.4rem;
+  letter-spacing: 0.3px;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+html .brand-text span { color: #c2c7d1; }
+
+html .nav { gap: 5px; }
+html .nav-item {
+  color: #d2d6de;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 15px;
+  padding: 11px 15px 11px 13px;
+  font-size: 0.86rem;
+  font-weight: 500;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
+}
+html .nav-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+html .nav-item.active {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.08) 100%);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+html .nav-item.active::before {
+  content: "";
+  position: absolute;
+  right: 4px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ffe9ad, #f5b82e);
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.9);
+}
+html .nav-item.active svg { stroke-width: 2.1; }
+html .nav-badge {
+  background: linear-gradient(135deg, #ff9ab0 0%, #ff5d7e 100%);
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 0 14px rgba(255, 110, 140, 0.45);
+}
+html .nav-item.active .nav-badge {
+  background: #ffd166;
+  color: #2a1c02;
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.55);
+}
+
+html .sidebar-footer { gap: 11px; }
+html .logo-quote {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 18px;
+  padding: 11px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+html .logo-quote img {
+  background: var(--logo-bg);
+  border: 0;
+  border-radius: 12px;
+  padding: 4px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+html .logo-quote p { color: #bfc4ce; line-height: 1.75; }
+html .version { color: #a8aeba; letter-spacing: 0.5px; }
+
+/* ---------- main + topbar: sits on the open obsidian canvas ---------- */
+html .main { background: transparent; }
+html .topbar { padding: 10px 10px 12px 6px; }
+html .topbar-title h1 {
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.42rem;
+  letter-spacing: 0;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.55);
+}
+html .topbar-title p { color: #c4c9d3; margin-top: 2px; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45); }
+html .topbar-actions { gap: 9px; }
+html .chip-btn {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: #eceef2;
+  border-radius: 999px;
+  padding: 7px 15px;
+  font-weight: 500;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  transition: background 0.16s, border-color 0.16s;
+}
+html .chip-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.2); }
+html .chip-btn.ok .dot {
+  background: #64d998;
+  box-shadow: 0 0 0 4px rgba(100, 217, 152, 0.16), 0 0 10px rgba(100, 217, 152, 0.8);
+}
+html .theme-switch { padding: 6px; }
+html .theme-switch-track {
+  background: linear-gradient(135deg, rgba(255, 209, 102, 0.6), rgba(255, 160, 90, 0.45));
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32);
+}
+html .theme-switch-thumb {
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+html .snow-toggle-btn { width: 38px; height: 36px; padding: 0; color: #dde3ec; }
+html .snow-toggle-btn.active {
+  color: #f5f8fc;
+  border-color: rgba(210, 222, 240, 0.4);
+  background: rgba(190, 205, 225, 0.18);
+}
+
+/* ---------- chat toolbar: glass pills ---------- */
+html #view-chat.active { padding: 2px 8px 2px 8px; scrollbar-gutter: auto; }
+html .chat-toolbar { gap: 7px; margin-bottom: 12px; }
+html .chat-toolbar .btn {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: #eceef2;
+  font-weight: 600;
+  font-size: 0.71rem;
+  padding: 7px 11px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  transition: background 0.16s, border-color 0.16s, transform 0.12s;
+}
+html .chat-toolbar .btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.2); color: #fff; }
+html .chat-toolbar .btn:active { transform: translateY(1px); }
+html .chat-toolbar .btn-primary {
+  background: linear-gradient(135deg, #ffe08a 0%, #f5b82e 58%, #f0a72a 100%);
+  border-color: rgba(255, 255, 255, 0.38);
+  color: #251803;
+  font-weight: 800;
+  box-shadow: 0 4px 10px rgba(245, 184, 46, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html .chat-toolbar .btn-primary:hover {
+  background: linear-gradient(135deg, #ffe9a6 0%, #ffc247 58%, #f5b02f 100%);
+  color: #251803;
+}
+html .chat-toolbar .select {
+  background-color: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: #eceef2;
+  font-size: 0.72rem;
+  width: 190px;
+  flex: 0 1 190px;
+  padding: 7px 13px 7px 34px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+/* ---------- chat panel: big floating obsidian glass ---------- */
+html .chat-area {
+  background:
+    radial-gradient(110% 70% at 100% 0%, rgba(255, 196, 130, 0.07) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 120px),
+    rgba(16, 16, 20, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+html .messages { padding: 18px 24px 8px; gap: 18px; }
+html .msg { max-width: 86%; gap: 11px; }
+html .msg-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+html .msg-user .msg-avatar {
+  background: linear-gradient(140deg, rgba(255, 209, 102, 0.42) 0%, rgba(255, 160, 90, 0.28) 100%);
+  border: 1px solid rgba(255, 220, 150, 0.45);
+  color: #fff7e6;
+  box-shadow: 0 8px 18px rgba(255, 160, 80, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+html .msg-assistant .msg-avatar {
+  background: #ffffff;
+  border: 0;
+  border-radius: 13px;
+  padding: 4px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+html .msg-sender { color: #a9afbb; padding: 0 10px; font-size: 0.68rem; }
+html .msg-user .msg-bubble {
+  background: linear-gradient(140deg, rgba(255, 208, 120, 0.26) 0%, rgba(255, 160, 90, 0.14) 100%);
+  border: 1px solid rgba(255, 215, 150, 0.38);
+  color: #fff8ec;
+  font-weight: 500;
+  padding: 11px 18px;
+  border-radius: 22px 8px 22px 22px;
+  box-shadow: 0 12px 30px rgba(255, 150, 70, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+html .msg-assistant .msg-bubble {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #f3f5f8;
+  padding: 14px 20px 13px 20px;
+  border-radius: 8px 24px 24px 24px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html .msg-assistant .msg-bubble strong { color: #ffffff; }
+html .msg-bubble ol { padding-right: 20px; }
+html .msg-bubble ol li { margin: 0.26em 0; }
+html .msg-bubble ol li::marker { color: #c9ced8; font-weight: 600; }
+html .msg-assistant .msg-bubble blockquote {
+  background: rgba(255, 209, 102, 0.12);
+  border: 0;
+  border-right: 3px solid #ffd166;
+  color: #fff1cf;
+  border-radius: 12px;
+  padding: 9px 14px;
+  margin: 0.7em 0 0.55em;
+}
+html .msg-assistant .msg-bubble blockquote strong { color: #ffe2a0; }
+html .speak-btn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: #e6e9ef;
+  border-radius: 999px;
+  padding: 4px 13px;
+  margin-top: 11px;
+  font-size: 0.69rem;
+}
+html .speak-btn:hover { background: rgba(255, 209, 102, 0.18); border-color: rgba(255, 209, 102, 0.4); color: #fff; }
+html .msg-citations {
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  margin-top: 12px;
+  padding-top: 10px;
+  gap: 7px;
+}
+html .msg-citations-label { color: #a9afbb; }
+html .citation-chip {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #dfe3eb;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+html .citation-chip:hover {
+  background: rgba(255, 209, 102, 0.18);
+  border-color: rgba(255, 209, 102, 0.4);
+  color: #fff;
+}
+
+/* ---------- composer: deep-black glass pill inside the panel ---------- */
+html .composer-wrap { background: transparent; padding: 12px 16px 10px; }
+html .attached-sources { margin-bottom: 9px; padding: 0 4px; }
+html .attached-chip {
+  background: rgba(255, 209, 102, 0.16);
+  border: 1px solid rgba(255, 209, 102, 0.30);
+  color: #ffe7ae;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+html .attached-chip button { color: #ffe7ae; }
+html .composer {
+  background: rgba(10, 10, 13, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 22px;
+  padding: 8px 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html .composer:focus-within {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html .composer textarea { color: #f3f5f8; padding: 8px 6px; }
+html .composer textarea::placeholder { color: #9aa1af; }
+html .composer .icon-btn { color: #b8bdc8; border-radius: 50%; width: 38px; height: 38px; }
+html .composer .icon-btn:hover { background: rgba(255, 255, 255, 0.10); color: #fff; }
+html .send-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ffe08a 0%, #f5b82e 62%, #f0a72a 100%);
+  color: #251803;
+  box-shadow: 0 4px 10px rgba(245, 184, 46, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html .send-btn:hover {
+  transform: scale(1.06);
+  box-shadow: 0 5px 12px rgba(245, 184, 46, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html .composer-hint { color: #9aa1af; margin-top: 9px; }
+
+html ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); }
+html ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.34); }
+
+/* ============================================================================
+   LIGHT VARIANT — «شیشهٔ روشن و طلایی» / Arc-style Frosted Glass — Warm Ivory
+   Same frosted-glass layout, amber corner glow, snow and capsule shapes as the
+   dark theme, with a light ivory palette. Applies whenever data-theme is not
+   "dark" (the app's light mode).
+   ============================================================================ */
+
+html:not([data-theme="dark"]) {
+  color-scheme: light;
+  --bg: #f6f0e4;
+  --bg-soft: #efe7d8;
+  --surface: rgba(255, 255, 255, 0.62);
+  --surface-2: rgba(255, 255, 255, 0.5);
+  --ink: #1e1e22;
+  --ink-soft: #3c3a37;
+  --muted: #7b7367;
+  --line: rgba(60, 45, 20, 0.12);
+  --line-strong: rgba(60, 45, 20, 0.2);
+  --accent: #f5b82e;
+  --accent-deep: #d99a0e;
+  --accent-soft: rgba(245, 184, 46, 0.18);
+  --pink: #e85d7f;
+  --pink-soft: rgba(232, 93, 127, 0.14);
+  --green: #2f9a63;
+  --green-soft: rgba(47, 154, 99, 0.14);
+  --red: #d9534f;
+  --red-soft: rgba(217, 83, 79, 0.14);
+  --sidebar: rgba(255, 255, 255, 0.62);
+  --sidebar-2: rgba(255, 255, 255, 0.5);
+  --sidebar-ink: #1e1e22;
+  --sidebar-muted: #7b7367;
+  --shadow: 0 24px 60px rgba(90, 70, 40, 0.16);
+  --shadow-soft: 0 8px 22px rgba(90, 70, 40, 0.10);
+  --logo-bg: #ffffff;
+  --logo-border: transparent;
+}
+
+html:not([data-theme="dark"]) body {
+  background:
+    radial-gradient(120% 100% at 50% 38%, transparent 56%, rgba(120, 90, 40, 0.10) 100%),
+    radial-gradient(30% 26% at 93% -2%, rgba(255, 196, 120, 0.55) 0%, rgba(255, 168, 96, 0.12) 46%, transparent 72%),
+    radial-gradient(52% 46% at 90% -4%, rgba(255, 168, 96, 0.35) 0%, rgba(255, 150, 80, 0.10) 40%, transparent 72%),
+    radial-gradient(40% 30% at 66% 6%, rgba(255, 176, 104, 0.20) 0%, transparent 70%),
+    radial-gradient(42% 46% at 4% 104%, rgba(170, 184, 205, 0.25) 0%, transparent 70%),
+    radial-gradient(58% 46% at 34% 50%, rgba(255, 255, 255, 0.35) 0%, transparent 74%),
+    linear-gradient(155deg, #fbf7ef 0%, #f7f1e6 28%, #f4ede0 54%, #f1e9db 78%, #eee5d5 100%);
+  background-attachment: fixed;
+}
+
+html:not([data-theme="dark"]) body::before {
+  background-image:
+    radial-gradient(circle, rgba(120, 150, 190, 0.55) 0 1.4px, transparent 2.1px),
+    radial-gradient(circle, rgba(120, 150, 190, 0.38) 0 1px, transparent 1.6px),
+    radial-gradient(circle, rgba(120, 150, 190, 0.26) 0 0.8px, transparent 1.3px);
+}
+html:not([data-theme="dark"]) body::after {
+  background-image:
+    radial-gradient(circle, rgba(110, 140, 185, 0.55) 0 2.3px, transparent 3px),
+    radial-gradient(circle, rgba(110, 140, 185, 0.4) 0 1.8px, transparent 2.5px);
+}
+
+html:not([data-theme="dark"]) .sidebar {
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(255, 196, 130, 0.18) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 110px),
+    rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(60, 45, 20, 0.10);
+  box-shadow: 0 22px 54px rgba(90, 70, 40, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+html:not([data-theme="dark"]) .brand-logo { box-shadow: 0 8px 20px rgba(90, 70, 40, 0.18); }
+html:not([data-theme="dark"]) .brand-text strong { color: #1e1e22; text-shadow: none; }
+html:not([data-theme="dark"]) .brand-text span { color: #6b6459; }
+
+html:not([data-theme="dark"]) .nav-item { color: #3c3a37; }
+html:not([data-theme="dark"]) .nav-item:hover { background: rgba(60, 45, 20, 0.06); color: #1e1e22; }
+html:not([data-theme="dark"]) .nav-item.active {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.62) 100%);
+  border-color: rgba(60, 45, 20, 0.12);
+  color: #1e1e22;
+  box-shadow: 0 10px 24px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+html:not([data-theme="dark"]) .nav-item.active::before {
+  background: linear-gradient(180deg, #ffe9ad, #f5b82e);
+  box-shadow: 0 0 12px rgba(255, 209, 102, 0.9);
+}
+html:not([data-theme="dark"]) .nav-badge {
+  background: linear-gradient(135deg, #ff9ab0 0%, #ff5d7e 100%);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(255, 110, 140, 0.35);
+}
+html:not([data-theme="dark"]) .nav-item.active .nav-badge {
+  background: #f5b82e;
+  color: #2a1c02;
+  box-shadow: 0 0 12px rgba(245, 184, 46, 0.45);
+}
+
+html:not([data-theme="dark"]) .logo-quote {
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(60, 45, 20, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+html:not([data-theme="dark"]) .logo-quote img { box-shadow: 0 6px 16px rgba(90, 70, 40, 0.18); }
+html:not([data-theme="dark"]) .logo-quote p { color: #5c564c; }
+html:not([data-theme="dark"]) .version { color: #8a8276; }
+
+html:not([data-theme="dark"]) .topbar-title h1 { color: #1e1e22; text-shadow: none; }
+html:not([data-theme="dark"]) .topbar-title p { color: #6b6459; text-shadow: none; }
+html:not([data-theme="dark"]) .chip-btn {
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  color: #2a2825;
+  box-shadow: 0 8px 22px rgba(90, 70, 40, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .chip-btn:hover { background: rgba(255, 255, 255, 0.88); border-color: rgba(60, 45, 20, 0.2); }
+html:not([data-theme="dark"]) .chip-btn.ok .dot {
+  background: #2f9a63;
+  box-shadow: 0 0 0 4px rgba(47, 154, 99, 0.16), 0 0 10px rgba(47, 154, 99, 0.6);
+}
+html:not([data-theme="dark"]) .theme-switch-track {
+  background: linear-gradient(135deg, rgba(255, 209, 102, 0.7), rgba(255, 160, 90, 0.5));
+  border-color: rgba(60, 45, 20, 0.18);
+  box-shadow: inset 0 1px 3px rgba(90, 70, 40, 0.22);
+}
+html:not([data-theme="dark"]) .theme-switch-thumb { background: #ffffff; box-shadow: 0 2px 8px rgba(90, 70, 40, 0.25); }
+html:not([data-theme="dark"]) .snow-toggle-btn { color: #3c3a37; }
+html:not([data-theme="dark"]) .snow-toggle-btn.active {
+  color: #1e1e22;
+  border-color: rgba(60, 45, 20, 0.22);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+html:not([data-theme="dark"]) .chat-toolbar .btn {
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  color: #2a2825;
+  box-shadow: 0 8px 20px rgba(90, 70, 40, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .chat-toolbar .btn:hover { background: rgba(255, 255, 255, 0.88); border-color: rgba(60, 45, 20, 0.2); color: #1e1e22; }
+html:not([data-theme="dark"]) .chat-toolbar .btn-primary {
+  background: linear-gradient(135deg, #ffe08a 0%, #f5b82e 58%, #f0a72a 100%);
+  border-color: rgba(255, 255, 255, 0.6);
+  color: #251803;
+  box-shadow: 0 4px 10px rgba(245, 184, 46, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html:not([data-theme="dark"]) .chat-toolbar .btn-primary:hover {
+  background: linear-gradient(135deg, #ffe9a6 0%, #ffc247 58%, #f5b02f 100%);
+  color: #251803;
+}
+html:not([data-theme="dark"]) .chat-toolbar .select {
+  background-color: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  color: #2a2825;
+  box-shadow: 0 8px 20px rgba(90, 70, 40, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+html:not([data-theme="dark"]) .chat-area {
+  background:
+    radial-gradient(110% 70% at 100% 0%, rgba(255, 196, 130, 0.16) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 120px),
+    rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(60, 45, 20, 0.10);
+  box-shadow: 0 2px 8px rgba(90, 70, 40, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .msg-avatar {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  color: #1e1e22;
+  box-shadow: 0 8px 18px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .msg-user .msg-avatar {
+  background: linear-gradient(140deg, rgba(255, 209, 102, 0.55) 0%, rgba(255, 160, 90, 0.35) 100%);
+  border: 1px solid rgba(230, 170, 60, 0.5);
+  color: #3a2a08;
+  box-shadow: 0 8px 18px rgba(255, 160, 80, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+html:not([data-theme="dark"]) .msg-assistant .msg-avatar { background: #ffffff; box-shadow: 0 8px 20px rgba(90, 70, 40, 0.18); }
+html:not([data-theme="dark"]) .msg-sender { color: #7b7367; }
+html:not([data-theme="dark"]) .msg-user .msg-bubble {
+  background: linear-gradient(140deg, rgba(255, 208, 120, 0.42) 0%, rgba(255, 170, 100, 0.24) 100%);
+  border: 1px solid rgba(230, 170, 60, 0.5);
+  color: #3a2a08;
+  box-shadow: 0 12px 30px rgba(255, 150, 70, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+html:not([data-theme="dark"]) .msg-assistant .msg-bubble {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(60, 45, 20, 0.10);
+  color: #1e1e22;
+  box-shadow: 0 16px 40px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .msg-assistant .msg-bubble strong { color: #1e1e22; }
+html:not([data-theme="dark"]) .msg-bubble ol li::marker { color: #6b6459; }
+html:not([data-theme="dark"]) .msg-assistant .msg-bubble blockquote {
+  background: rgba(255, 209, 102, 0.22);
+  border-right: 3px solid #f5b82e;
+  color: #4a3a12;
+}
+html:not([data-theme="dark"]) .msg-assistant .msg-bubble blockquote strong { color: #8a5a00; }
+html:not([data-theme="dark"]) .speak-btn {
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  color: #2a2825;
+}
+html:not([data-theme="dark"]) .speak-btn:hover { background: rgba(255, 209, 102, 0.28); border-color: rgba(230, 170, 60, 0.5); color: #1e1e22; }
+html:not([data-theme="dark"]) .msg-citations { border-top: 1px solid rgba(60, 45, 20, 0.10); }
+html:not([data-theme="dark"]) .msg-citations-label { color: #7b7367; }
+html:not([data-theme="dark"]) .citation-chip {
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  color: #2a2825;
+}
+html:not([data-theme="dark"]) .citation-chip:hover { background: rgba(255, 209, 102, 0.28); border-color: rgba(230, 170, 60, 0.5); color: #1e1e22; }
+
+html:not([data-theme="dark"]) .attached-chip {
+  background: rgba(255, 209, 102, 0.24);
+  border: 1px solid rgba(230, 170, 60, 0.42);
+  color: #6b4a00;
+}
+html:not([data-theme="dark"]) .attached-chip button { color: #6b4a00; }
+html:not([data-theme="dark"]) .composer {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  box-shadow: 0 14px 36px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .composer:focus-within {
+  border-color: rgba(60, 45, 20, 0.22);
+  box-shadow: 0 14px 36px rgba(90, 70, 40, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+html:not([data-theme="dark"]) .composer textarea { color: #1e1e22; }
+html:not([data-theme="dark"]) .composer textarea::placeholder { color: #9a9184; }
+html:not([data-theme="dark"]) .composer .icon-btn { color: #6b6459; }
+html:not([data-theme="dark"]) .composer .icon-btn:hover { background: rgba(60, 45, 20, 0.07); color: #1e1e22; }
+html:not([data-theme="dark"]) .send-btn {
+  background: linear-gradient(135deg, #ffe08a 0%, #f5b82e 62%, #f0a72a 100%);
+  color: #251803;
+  box-shadow: 0 4px 10px rgba(245, 184, 46, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html:not([data-theme="dark"]) .send-btn:hover {
+  box-shadow: 0 5px 12px rgba(245, 184, 46, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+html:not([data-theme="dark"]) .composer-hint { color: #8a8276; }
+
+html:not([data-theme="dark"]) ::-webkit-scrollbar-thumb { background: rgba(60, 45, 20, 0.22); }
+html:not([data-theme="dark"]) ::-webkit-scrollbar-thumb:hover { background: rgba(60, 45, 20, 0.34); }
+
+html:not([data-theme="dark"]) .lc-select-menu {
+  background: rgba(255, 253, 248, 0.97);
+  border-color: rgba(60, 45, 20, 0.16);
+  box-shadow: 0 18px 44px rgba(90, 70, 40, 0.22), 0 3px 10px rgba(90, 70, 40, 0.12);
+}
+html[data-theme="dark"] .lc-select-menu {
+  background: rgba(22, 22, 28, 0.97);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- modals: readable frosted glass (content behind must not bleed through) ---------- */
+html .modal-head { border-bottom: 0; }
+html[data-theme="dark"] .modal {
+  background: rgba(22, 22, 28, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+html[data-theme="dark"] .modal-backdrop {
+  background: rgba(4, 4, 8, 0.58);
+}
+html:not([data-theme="dark"]) .modal {
+  background: rgba(255, 253, 248, 0.93);
+  border: 1px solid rgba(60, 45, 20, 0.12);
+  box-shadow: 0 30px 80px rgba(90, 70, 40, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+html:not([data-theme="dark"]) .modal-backdrop {
+  background: rgba(60, 45, 20, 0.30);
+}
+
+/* ---------- welcome / daily modal logo: keep the black cat visible on dark glass ---------- */
+html[data-theme="dark"] .welcome-body img {
+  background: #ffffff;
+  border-radius: 22px;
+  padding: 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+/* the welcome name field keeps a calm border on focus instead of the yellow glow */
+html .welcome-name-field input:focus {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: none;
+}
+html:not([data-theme="dark"]) .welcome-name-field input:focus {
+  border-color: rgba(60, 45, 20, 0.22);
+}
+html:not([data-theme="dark"]) .welcome-body img {
+  background: #ffffff;
+  border-radius: 22px;
+  padding: 8px;
+  box-shadow: 0 10px 26px rgba(90, 70, 40, 0.14);
+}
+
+/* ---------- flashcard front face: opaque card on the dark review stage in light mode ---------- */
+html:not([data-theme="dark"]) .flashcard-face {
+  background: #fffdf8;
+  color: #1e1e22;
+  border: 1px solid rgba(60, 45, 20, 0.10);
+  box-shadow: 0 10px 26px rgba(90, 70, 40, 0.14);
+}
+html:not([data-theme="dark"]) .flashcard-back { background: #fff8e8; }
+html:not([data-theme="dark"]) .face-hint { color: #8a7f6d; }
+
+/* ============================================================================
+   MOTION & POLISH — smooth buttons, menus and creative section transitions
+   ============================================================================ */
+
+/* ---------- buttons, chips, tabs: springy hover lift + press ---------- */
+html .btn,
+html .chip-btn,
+html .suggestion,
+html .view-tab,
+html .subtab,
+html .provider-tab,
+html .speak-btn,
+html .citation-chip,
+html .attached-chip,
+html .rating,
+html .icon-btn,
+html .send-btn,
+html .source-actions .btn,
+html .source-del-btn,
+html .folder-root-btn {
+  transition:
+    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.24s ease,
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    filter 0.2s ease;
+  will-change: transform;
+}
+html .btn:hover:not(:disabled),
+html .chip-btn:hover,
+html .suggestion:hover,
+html .view-tab:hover,
+html .subtab:hover,
+html .provider-tab:hover,
+html .speak-btn:hover,
+html .citation-chip:hover,
+html .attached-chip:hover,
+html .rating:hover,
+html .source-actions .btn:hover,
+html .source-del-btn:hover,
+html .folder-root-btn:hover {
+  transform: translateY(-2px);
+}
+html .btn:active:not(:disabled),
+html .chip-btn:active,
+html .suggestion:active,
+html .view-tab:active,
+html .subtab:active,
+html .provider-tab:active,
+html .speak-btn:active,
+html .citation-chip:active,
+html .attached-chip:active,
+html .rating:active,
+html .source-actions .btn:active,
+html .source-del-btn:active,
+html .folder-root-btn:active {
+  transform: translateY(0) scale(0.96);
+}
+html .icon-btn:hover { transform: scale(1.1) rotate(-4deg); }
+html .icon-btn:active { transform: scale(0.9) rotate(0deg); }
+html .send-btn:hover { transform: scale(1.1) rotate(-8deg); }
+html .send-btn:active { transform: scale(0.92) rotate(0deg); }
+
+/* primary buttons get a soft moving sheen on hover */
+html .btn-primary,
+html .chat-toolbar .btn-primary {
+  background-size: 160% 100%;
+  background-position: 0% 50%;
+}
+html .btn-primary:hover:not(:disabled),
+html .chat-toolbar .btn-primary:hover {
+  background-position: 100% 50%;
+}
+
+/* ---------- sidebar nav: nudge + icon pop ---------- */
+html .nav-item {
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease,
+    transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease;
+}
+html .nav-item svg {
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+html .nav-item:hover { transform: translateX(-3px); }
+html .nav-item:hover svg { transform: scale(1.14) rotate(-5deg); }
+html .nav-item.active { transform: translateX(-2px); }
+html .nav-item.active svg { transform: scale(1.08); }
+html .nav-item:active { transform: translateX(-1px) scale(0.98); }
+
+/* ---------- cards & rows: gentle lift on hover ---------- */
+html .source-card,
+html .stat-card,
+html .history-row,
+html .format-card,
+html .quiz-option,
+html .note-card,
+html .card-row,
+html .folder-row,
+html .dropzone {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.26s ease,
+    border-color 0.2s ease, background 0.2s ease;
+}
+html .source-card:hover,
+html .stat-card:hover,
+html .history-row:hover,
+html .format-card:hover,
+html .quiz-option:hover,
+html .note-card:hover,
+html .card-row:hover,
+html .folder-row:hover {
+  transform: translateY(-2px);
+}
+
+/* ---------- section switching: view fades/slides in, children rise in a stagger ---------- */
+@keyframes arcViewIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.988); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes arcRise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes arcModalIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.965); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes arcToastIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes arcPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html .view.active {
+    animation: arcViewIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html .view.active > * {
+    animation: arcRise 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html .view.active > *:nth-child(1) { animation-delay: 0.02s; }
+  html .view.active > *:nth-child(2) { animation-delay: 0.06s; }
+  html .view.active > *:nth-child(3) { animation-delay: 0.1s; }
+  html .view.active > *:nth-child(4) { animation-delay: 0.14s; }
+  html .view.active > *:nth-child(5) { animation-delay: 0.18s; }
+  html .view.active > *:nth-child(n + 6) { animation-delay: 0.22s; }
+
+  html .modal {
+    animation: arcModalIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html .toast {
+    animation: arcToastIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html .nav-item.active .nav-badge,
+  html .chip-btn.popping,
+  html .snow-toggle-btn.popping {
+    animation: arcPop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+}
+
+/* ---------- subtle focus ring for keyboard users (follows each control's own shape) ---------- */
+html :focus-visible {
+  outline: 2px solid rgba(255, 209, 102, 0.75);
+  outline-offset: 2px;
+}
+/* the composer field already shows focus through its own border — no extra outline box */
+html .composer:focus-visible,
+html .composer textarea:focus-visible,
+html .input:focus-visible,
+html .select:focus-visible,
+html textarea.input:focus-visible,
+html select:focus-visible {
+  outline: none;
+}

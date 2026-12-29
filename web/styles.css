@@ -88,19 +88,6 @@ a { color: #1264a3; text-decoration: none; }
 a:hover { text-decoration: underline; }
 [hidden] { display: none !important; }
 html.custom-cursor-live, html.custom-cursor-live * { cursor: none !important; }
-.snow-hint {
-  position: fixed; left: 50%; bottom: 18px; transform: translate(-50%, 12px);
-  z-index: 95; max-width: min(92vw, 700px); pointer-events: none;
-  background: linear-gradient(135deg, rgba(255, 254, 250, 0.96), rgba(236, 247, 255, 0.95));
-  color: var(--ink); border: 1px solid rgba(160, 200, 235, 0.75); border-radius: 18px;
-  padding: 10px 20px; font-size: 0.74rem; font-weight: 600; line-height: 1.95; text-align: center;
-  box-shadow: 0 14px 34px rgba(40, 60, 90, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(10px); opacity: 0;
-  transition: opacity 0.35s ease, transform 0.35s ease;
-}
-.snow-hint.show { opacity: 1; transform: translate(-50%, 0); }
-[data-theme="dark"] .snow-hint { background: linear-gradient(135deg, rgba(28, 34, 46, 0.96), rgba(35, 46, 62, 0.95)); border-color: rgba(120, 160, 205, 0.35); color: #eef5ff; box-shadow: 0 16px 36px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.06); }
-
 ::-webkit-scrollbar { width: 9px; height: 9px; }
 ::-webkit-scrollbar-thumb { background: #d6c8b2; border-radius: 20px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -401,7 +388,7 @@ html.custom-cursor-live, html.custom-cursor-live * { cursor: none !important; }
 }
 .attached-chip button { border: 0; background: transparent; color: #8a6a0a; font-size: 0.8125rem; padding: 0; line-height: 1; }
 .composer {
-  display: flex; align-items: flex-end; gap: 8px;
+  display: flex; align-items: center; gap: 8px;
   background: #fff; border: 1px solid var(--line-strong); border-radius: 18px; padding: 7px 8px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
