@@ -242,3 +242,4 @@ python build.py
 <div align="center" dir="rtl">
 <sub>ساخته‌شده با ❤️ برای مطالعه‌ی بهتر — LeCat v1.3.2</sub>
 </div>
+
